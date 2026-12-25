@@ -1,0 +1,15 @@
+cff-version: 1.2.0
+message: "If you use this software in your research, please cite it using this metadata. Cite the Online Critical Pseudepigrapha and its editions separately."
+type: software
+title: "Pseudepigrapha-TF: Online Critical Pseudepigrapha to Text-Fabric converter"
+abstract: "Converts the Online Critical Pseudepigrapha to Text-Fabric, with Python research helpers for apparatus, translation, metadata and local comparison."
+authors:
+  - family-names: Sosnovshchenko
+    given-names: Oleksandr
+    orcid: "https://orcid.org/0009-0004-3846-8829"
+repository-code: "https://github.com/alexsosn/Pseudepigrapha-TF"
+license: MIT
+keywords:
+  - "Pseudepigrapha"
+  - "Text-Fabric"
+  - "digital humanities"
