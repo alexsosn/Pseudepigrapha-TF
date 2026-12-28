@@ -62,6 +62,22 @@ def verify(repo: Path):
             "ocp_book version_id version_kind source_file source_sha256 source_ref",
             silent="deep")
         assert api is not None
+        from pseudepigrapha_tf.translations import Translations
+        translation_api = Fabric(locations=[str(target)], modules=[""], silent="deep").load(
+            " ".join((*Translations.REQUIRED_FEATURES, "translation_passage_of")), silent="deep")
+        assert translation_api is not None
+        translations = Translations(translation_api)
+        versions = translations.versions(work="ElMod")
+        assert len(versions) == 2
+        for version in versions:
+            records = translations.aligned_units(version["node"])
+            assert len(records) == 1
+            record = records[0]
+            assert record["alignment_granularity"] == "passage"
+            assert record["source_unit_ids"] == ("1", "2", "3", "4", "5")
+            assert record["source_unit"] is None
+            assert record["translation_text"]
+            assert translations.aligned_to_source_units(version["node"], record["source_units"]) == records
         for work in CHANGED:
             books = [n for n in api.F.otype.s("book") if api.F.ocp_book.v(n) == work]
             assert books, work
