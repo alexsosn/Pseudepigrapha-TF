@@ -222,3 +222,22 @@ def test_translation_helper_is_public_api() -> None:
     from pseudepigrapha_tf import Translations
 
     assert Translations.__name__ == "Translations"
+
+
+def test_elmod_segmented_apparatus_preserves_whole_passage_translations():
+    """December ElMod: source segmentation changed but translations did not."""
+    xml = _book(
+        _version(title="Shepherd of Hermas", language="Greek", manuscript="G",
+                 units=(("1", "1", "first "), ("1", "2", "second "),
+                        ("1", "3", "third "), ("1", "4", "fourth "),
+                        ("1", "5", "fifth"))),
+        _version(title="English", language="English", manuscript="ignored",
+                 units=(("1", "1", "whole English passage"),), generated=True),
+        _version(title="French", language="French", manuscript="ignored",
+                 units=(("1", "1", "whole French passage"),), generated=True),
+    )
+    # This synthetic case is deliberately not entitled to a source-specific
+    # ElMod exception: the structure alone cannot prove translation scope.
+    import pytest
+    with pytest.raises(InvalidSourceError, match="source version"):
+        parse_bytes(xml, source_path="Demo.xml")
