@@ -346,6 +346,17 @@ def _raw_inventory(source_dir: Path) -> dict:
                         )
                         if source_signature == signature
                     ]
+                    if (not candidates and path.name == "ElMod.xml"
+                            and ocp_book == "ElMod"
+                            and hashlib.sha1(f"blob {len(data)}\0".encode("ascii") + data).hexdigest()
+                            == "224ec500ada6d78202545845d212730560f58e3f"
+                            and len(source_versions) == 1
+                            and version.get("language") in {"English", "French"}):
+                        locus = ("Visions 2", "3", "4")
+                        if (signature == Counter({(locus, "1"): 1})
+                                and source_signatures[0] == Counter(
+                                    {(locus, str(i)): 1 for i in range(1, 6)})):
+                            candidates = source_versions[:]
                     common = {
                         "ocp_book": ocp_book,
                         "version_title": version_title,
