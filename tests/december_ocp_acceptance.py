@@ -37,6 +37,19 @@ def verify(repo: Path):
     assert len(parsed.versions) == 1
     assert len(parsed.generated_translations) == 2
     assert all(t.source_version_index == 0 for t in parsed.generated_translations)
+    assert all(t.alignment_granularity == "passage" for t in parsed.generated_translations)
+    from pseudepigrapha_tf.conversion import build_tf_data
+    graph = build_tf_data([parsed])
+    kinds = graph.node_features["version_kind"]
+    units = {n for n, t in graph.node_features["otype"].items() if t == "unit"}
+    original = {n for n in units if kinds[n] == "source"}
+    translated = units - original
+    assert len(original) == 5 and len(translated) == 2
+    assert graph.edge_features["translation_passage_of"] == {
+        n: original for n in translated
+    }
+    assert not any(n in graph.edge_features.get("translation_unit_of", {})
+                   for n in translated)
     with TemporaryDirectory(prefix="ocp-december-") as tmp:
         target = Path(tmp) / "tf"
         assert main(["convert", str(docs), "--output", str(target),
