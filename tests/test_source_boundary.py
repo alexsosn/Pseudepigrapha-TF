@@ -139,7 +139,8 @@ def test_native_tei_deferral_is_exact_and_reported(tmp_path, monkeypatch):
     from pseudepigrapha_tf import source
 
     payload = b'<TEI xmlns="http://www.tei-c.org/ns/1.0"><text/></TEI>'
-    monkeypatch.setattr(source, "_DEATHJOS_SHA256", sha256(payload).hexdigest())
+    from pseudepigrapha_tf.apdan_morphology import _git_blob_sha
+    monkeypatch.setattr(source, "_DEATHJOS_BLOB", _git_blob_sha(payload))
     root = tmp_path / "DeathJos.xml"
     root.write_bytes(payload)
     mirror = tmp_path / "tei" / root.name
