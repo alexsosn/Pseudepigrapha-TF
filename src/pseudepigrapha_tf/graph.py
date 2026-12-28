@@ -114,6 +114,7 @@ EDGE_DESCRIPTIONS = {
     "resource_of": "resource node to its TF book/version",
     "translation_of": "source-linked generated or parallel translation TF book to its exact source-version TF book",
     "translation_unit_of": "source-linked generated or parallel translation unit to occurrence-aligned source unit",
+    "translation_passage_of": "whole-passage generated translation unit to the source apparatus units collectively covered by it",
 }
 
 EDGE_FEATURE_CONTRACTS = {
@@ -178,6 +179,12 @@ EDGE_FEATURE_CONTRACTS = {
         "corpusDependent": True,
 
         "sourceQualifier": "version_kind=generated_translation|parallel_translation", "minTargets": 1, "maxTargets": 1,
+        "cardinalityRules": (),
+    },
+    "translation_passage_of": {
+        "sourceTypes": frozenset({"unit"}), "targetTypes": frozenset({"unit"}),
+        "cardinality": "one or more", "technicalSupport": False,
+        "corpusDependent": True,
         "cardinalityRules": (),
     },
     "translation_unit_of": {
