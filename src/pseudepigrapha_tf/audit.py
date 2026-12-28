@@ -261,11 +261,11 @@ def _raw_inventory(source_dir: Path) -> dict:
                 "source_id": spec.source_id, "source_type": spec.source_type,
             })
 
-    from .source import is_separate_morphology
+    from .source import is_deferred_native_tei, is_separate_morphology
 
     raw_work_sources: dict[str, str] = {}
     for path in sorted(source_dir.glob("*.xml")):
-        if is_separate_morphology(path):
+        if is_separate_morphology(path) or is_deferred_native_tei(path):
             continue
         data = path.read_bytes()
         if path.name.startswith(".") or not data.strip():
