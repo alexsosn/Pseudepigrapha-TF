@@ -25,6 +25,18 @@ def verify(repo: Path):
     assert roots["DeathJos"] == "{http://www.tei-c.org/ns/1.0}TEI"
     assert all(roots[work] == "book" for work in CHANGED)
     assert (docs / "DeathJos.xml").read_bytes() == (docs / "tei/DeathJos.xml").read_bytes()
+    # Independently establish the scope of the real ElMod translation.
+    from pseudepigrapha_tf.parser import parse_bytes
+    elmod = docs / "ElMod.xml"
+    xml = ET.parse(elmod).getroot()
+    raw_versions = xml.findall("version")
+    assert len(raw_versions) == 3
+    assert [u.get("id") for u in raw_versions[0].iter("unit")] == ["1", "2", "3", "4", "5"]
+    assert [[u.get("id") for u in v.iter("unit")] for v in raw_versions[1:]] == [["en_1"], ["fr_1"]]
+    parsed = parse_bytes(elmod.read_bytes(), source_path=elmod.name)
+    assert len(parsed.versions) == 1
+    assert len(parsed.generated_translations) == 2
+    assert all(t.source_version_index == 0 for t in parsed.generated_translations)
     with TemporaryDirectory(prefix="ocp-december-") as tmp:
         target = Path(tmp) / "tf"
         assert main(["convert", str(docs), "--output", str(target),
