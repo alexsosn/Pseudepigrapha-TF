@@ -132,3 +132,29 @@ def test_reviewed_morphology_is_not_a_second_edition(tmp_path: Path, monkeypatch
     (tmp_path / "ApDan_TEI.xml").write_bytes(payload + b" ")
     with pytest.raises(ValueError, match="ApDan_TEI"):
         excluded_source_layers(tmp_path)
+
+
+def test_native_tei_deferral_is_exact_and_reported(tmp_path, monkeypatch):
+    from hashlib import sha256
+    from pseudepigrapha_tf import source
+
+    payload = b'<TEI xmlns="http://www.tei-c.org/ns/1.0"><text/></TEI>'
+    monkeypatch.setattr(source, "_DEATHJOS_SHA256", sha256(payload).hexdigest())
+    root = tmp_path / "DeathJos.xml"
+    root.write_bytes(payload)
+    mirror = tmp_path / "tei" / root.name
+    mirror.parent.mkdir()
+    mirror.write_bytes(payload)
+    rows = source.validate_source_boundary(tmp_path)
+    assert {(r["path"], r["kind"]) for r in rows} == {
+        ("DeathJos.xml", "deferred_native_tei"),
+        ("tei/DeathJos.xml", "duplicate_native_tei"),
+    }
+    assert all(r["sha256"] == sha256(payload).hexdigest() for r in rows)
+    mirror.write_bytes(payload + b" ")
+    with pytest.raises(ValueError, match="DeathJos"):
+        source.validate_source_boundary(tmp_path)
+    mirror.write_bytes(payload)
+    root.write_bytes(payload + b" ")
+    with pytest.raises(ValueError, match="DeathJos"):
+        source.validate_source_boundary(tmp_path)
