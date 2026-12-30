@@ -14,6 +14,50 @@ PIN = "95da2588e0bf9caaf3dce924ecd55d187c139f49"
 CHANGED = {"PenAdam", "THez", "ElMod", "OrMan", "TJob", "ThrenSeila"}
 
 
+def verify_revised_sources(docs: Path):
+    """Check editorial divisions and witness assignments against the pinned XML."""
+    from collections import Counter
+    from pseudepigrapha_tf.conversion import build_tf_data
+    from pseudepigrapha_tf.parser import parse_bytes
+
+    def parse(name):
+        return parse_bytes((docs / name).read_bytes(), source_path=name)
+
+    data = build_tf_data([parse(name + ".xml") for name in sorted(CHANGED - {"ElMod"})])
+    f = data.node_features
+    editions = {
+        (f["ocp_book"][n], f["author"].get(n), tuple(json.loads(f["division_labels"][n])))
+        for n, kind in f["otype"].items() if kind == "book"
+    }
+    assert {
+        ("PenAdam", "Issaverdens 1901", ("Page",)),
+        ("THez", "Charles 1900", ("Chapter", "Verse")),
+        ("OrMan", "Ryle 1913", ("Chapter", "Verse")),
+        ("ThrenSeila", "James 1893", ("Section",)),
+        ("ThrenSeila", "James 1917", ("Section",)),
+    } <= editions
+
+    greek = ET.parse(docs / "TJob.xml").find("version[@title='Greek']")
+    expected = Counter(
+        (chapter.get("number") + ":" + verse.get("number"), unit.get("id"),
+         reading.get("option"), witness)
+        for chapter in greek.findall("text/div")
+        for verse in chapter.findall("div")
+        for unit in verse.findall("unit")
+        for reading in unit.findall("reading")
+        for witness in reading.get("mss", "").split()
+    )
+    actual = Counter(
+        (f["source_ref"][n], f["unit_id"][n], f["reading_option_source"].get(n),
+         f["ms_abbrev"][w])
+        for n, targets in data.edge_features["witness"].items()
+        if f["ocp_book"][n] == "TJob" and f["version_title"][n] == "Greek"
+        for w in targets
+    )
+    assert sum(expected.values()) == 25255
+    assert actual == expected
+
+
 def verify(repo: Path):
     docs = repo / "static" / "docs"
     def git(*args):
@@ -25,6 +69,7 @@ def verify(repo: Path):
     assert roots["DeathJos"] == "{http://www.tei-c.org/ns/1.0}TEI"
     assert all(roots[work] == "book" for work in CHANGED)
     assert (docs / "DeathJos.xml").read_bytes() == (docs / "tei/DeathJos.xml").read_bytes()
+    verify_revised_sources(docs)
     # Independently establish the scope of the real ElMod translation.
     from pseudepigrapha_tf.parser import parse_bytes, parse_file
     elmod = docs / "ElMod.xml"

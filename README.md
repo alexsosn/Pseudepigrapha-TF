@@ -132,10 +132,10 @@ This workflow is standalone: it loads the exact translation-oriented feature set
 ```python
 from pseudepigrapha_tf import Translations
 
-features = list(Translations.REQUIRED_FEATURES)
+features = " ".join(Translations.REQUIRED_FEATURES)
 if "translation_passage_of" in app.api.TF.features:
-    features.append("translation_passage_of")
-app.load(" ".join(features))
+    features += " translation_passage_of"
+app.load(features)
 T = Translations(app.api)
 french = T.versions(work="1En", language="French")
 generated_book = french[0]["node"]
