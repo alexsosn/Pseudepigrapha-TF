@@ -346,6 +346,7 @@ def _raw_inventory(source_dir: Path) -> dict:
                         )
                         if source_signature == signature
                     ]
+                    whole_passage = False
                     if (not candidates and path.name == "ElMod.xml"
                             and ocp_book == "ElMod"
                             and hashlib.sha1(f"blob {len(data)}\0".encode("ascii") + data).hexdigest()
@@ -357,6 +358,7 @@ def _raw_inventory(source_dir: Path) -> dict:
                                 and source_signatures[0] == Counter(
                                     {(locus, str(i)): 1 for i in range(1, 6)})):
                             candidates = source_versions[:]
+                            whole_passage = True
                     common = {
                         "ocp_book": ocp_book,
                         "version_title": version_title,
@@ -377,6 +379,7 @@ def _raw_inventory(source_dir: Path) -> dict:
                             "source_version_language": source.get("language", ""),
                             "unit_count": len(identities),
                             "aligned_unit_count": len(identities),
+                            **({"alignment_granularity": "passage"} if whole_passage else {}),
                         })
 
                 if is_wrapped_legacy_version(version):

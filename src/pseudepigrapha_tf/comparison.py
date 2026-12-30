@@ -424,6 +424,13 @@ def _translation_view(
     )
     expected_source_units = frozenset(source_units)
     for unit in units:
+        if unit.get("alignment_granularity") == "passage":
+            span = tuple(unit.get("source_units") or ())
+            if (len(units) != 1 or unit.get("source_unit") is not None
+                    or len(span) < 2 or len(span) != len(expected_source_units)
+                    or frozenset(span) != expected_source_units):
+                raise ValueError(f"invalid passage alignment for {generated_id!r}")
+            continue
         source_unit = unit.get("source_unit")
         if source_unit not in expected_source_units:
             raise ValueError(
@@ -724,6 +731,8 @@ def _render_translation(
         part
         for part in (
             origin,
+            "Whole passage" if any(u.get("alignment_granularity") == "passage"
+                                   for u in record.get("units", ())) else "",
             str(record.get("generation_marker", "")),
             str(record.get("generation_method", "")),
             model,

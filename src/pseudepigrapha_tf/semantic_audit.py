@@ -471,6 +471,8 @@ def _graph_generated_translation_inventory(
             ),
             "unit_count": len(generated_units),
             "aligned_unit_count": aligned,
+            **({"alignment_granularity": "passage"}
+               if any(n in passage_edges for n in generated_units) else {}),
         })
     return records
 
@@ -670,6 +672,8 @@ def build_conversion_report(source_dir: str | Path, books: list[Book], data: TFD
     generic = data.metadata.get("", {})
     generated_alignment_ok = (
         not raw_generated_mapping_failures
+        and len(data.edge_features.get("translation_passage_of", {}))
+        == sum(r.get("alignment_granularity") == "passage" for r in raw_generated_translations)
         and base._canonical(raw_generated_translations)
         == base._canonical(graph_generated_translations)
     )
@@ -813,7 +817,7 @@ def build_conversion_report(source_dir: str | Path, books: list[Book], data: TFD
         int(record["unit_count"]) for record in raw_generated_translations
     )
     aligned_units = sum(
-        int(record["aligned_unit_count"]) for record in raw_generated_translations
+        int(record["aligned_unit_count"]) for record in graph_generated_translations
     )
 
     failed = [name for name, ok in checks.items() if not ok]

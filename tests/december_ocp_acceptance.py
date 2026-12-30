@@ -50,6 +50,29 @@ def verify(repo: Path):
     }
     assert not any(n in graph.edge_features.get("translation_unit_of", {})
                    for n in translated)
+    from pseudepigrapha_tf.audit import build_conversion_report
+    with TemporaryDirectory() as single:
+        (Path(single) / elmod.name).write_bytes(elmod.read_bytes())
+
+        def alignment_ok():
+            report = build_conversion_report(single, [parsed], graph)
+            return report["semantic_checks"]["generated_translation_alignment"]
+
+        assert alignment_ok()
+        node = min(translated)
+        passage = graph.edge_features["translation_passage_of"]
+        exact = graph.edge_features.setdefault("translation_unit_of", {})
+        complete = passage.pop(node)
+        exact[node] = {min(original)}
+        assert not alignment_ok()  # false exact match to unit 1
+        passage[node] = complete
+        assert not alignment_ok()  # mixed granularity
+        del exact[node]
+        passage[node] = complete - {max(original)}
+        assert not alignment_ok()
+        passage[node] = complete
+        assert alignment_ok()
+
     with TemporaryDirectory(prefix="ocp-december-") as tmp:
         target = Path(tmp) / "tf"
         assert main(["convert", str(docs), "--output", str(target),
@@ -78,6 +101,25 @@ def verify(repo: Path):
             assert record["source_unit"] is None
             assert record["translation_text"]
             assert translations.aligned_to_source_units(version["node"], record["source_units"]) == records
+            assert translations.aligned_to_source_units(
+                version["node"], record["source_units"][:-1]) == ()
+
+        from html import escape
+        from pseudepigrapha_tf.web import load_local_comparison_web_app
+        app = load_local_comparison_web_app(target, Path(__file__).resolve().parents[1] / "app")
+        section = api.T.sectionFromNode(next(
+            n for n in api.F.otype.s("verse")
+            if api.F.ocp_book.v(n) == "ElMod" and api.F.version_kind.v(n) == "source"
+        ))
+        response = app.test_client().get("/compare", query_string={
+            "work": "ElMod", "chapter": section[1], "verse": section[2],
+        })
+        page = response.get_data(as_text=True)
+        assert response.status_code == 200, page[:500]
+        assert page.count("Whole passage") == 2
+        for version in versions:
+            translated_text = translations.aligned_units(version["node"])[0]["translation_text"]
+            assert page.count(escape(translated_text)) == 1
         for work in CHANGED:
             books = [n for n in api.F.otype.s("book") if api.F.ocp_book.v(n) == work]
             assert books, work
