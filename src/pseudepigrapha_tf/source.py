@@ -20,6 +20,7 @@ _SUPPORTED_METADATA_FILES = frozenset({"intros.json"})
 
 _TEI = "{http://www.tei-c.org/ns/1.0}"
 _MORPHOLOGY_FILE = "ApDan_TEI.xml"
+_DEATHJOS_BLOB = "7170b3253cfd3b9a83d18e5151a48f98fc476153"
 
 
 def is_separate_morphology(path: Path) -> bool:
@@ -36,6 +37,21 @@ def is_separate_morphology(path: Path) -> bool:
     return True
 
 
+def is_deferred_native_tei(path: Path) -> bool:
+    """Temporary, exact-source deferral pending native TEI import (#253)."""
+    if path.name != "DeathJos.xml":
+        return False
+    from .apdan_morphology import _git_blob_sha
+
+    if path.is_symlink() or not path.is_file():
+        raise ValueError(f"{path.name}: expected a regular native TEI file")
+    payload = path.read_bytes()
+    if (_git_blob_sha(payload) != _DEATHJOS_BLOB
+            or ET.fromstring(payload).tag != _TEI + "TEI"):
+        raise ValueError(f"{path.name}: unreviewed native TEI source")
+    return True
+
+
 def excluded_source_layers(source_dir: Path) -> list[dict[str, str]]:
     """Inventory known non-independent XML layers from the actual source tree."""
     excluded: list[dict[str, str]] = []
@@ -44,6 +60,11 @@ def excluded_source_layers(source_dir: Path) -> list[dict[str, str]]:
         if is_separate_morphology(morphology):
             excluded.append({"path": morphology.name, "kind": "separate_morphology",
                              "sha256": sha256(morphology.read_bytes()).hexdigest()})
+    native = source_dir / "DeathJos.xml"
+    if native.exists() or native.is_symlink():
+        if is_deferred_native_tei(native):
+            excluded.append({"path": native.name, "kind": "deferred_native_tei",
+                             "sha256": sha256(native.read_bytes()).hexdigest()})
     mirrors = source_dir / "tei"
     if mirrors.exists() or mirrors.is_symlink():
         if mirrors.is_symlink() or not mirrors.is_dir():
@@ -58,6 +79,12 @@ def excluded_source_layers(source_dir: Path) -> list[dict[str, str]]:
                     or not original.stat().st_size):
                 raise ValueError(f"{label}: unreviewed TEI material or missing root source")
             payload = mirror.read_bytes()
+            if mirror.name == "DeathJos.xml":
+                if not is_deferred_native_tei(original) or payload != original.read_bytes():
+                    raise ValueError(f"{label}: native TEI duplicate differs from root")
+                excluded.append({"path": label, "kind": "duplicate_native_tei",
+                                 "sha256": sha256(payload).hexdigest()})
+                continue
             try:
                 root = ET.fromstring(payload)
             except ET.ParseError as exc:

@@ -125,14 +125,17 @@ See [apparatus helper loading contracts](docs/apparatus.md) for selective-load d
 
 ## Generated translations
 
-OCP marks its generated translations structurally. Pseudepigrapha-TF preserves them as `version_kind=generated_translation`, links each generated book to one source version with `translation_of`, and links generated units occurrence-by-occurrence with `translation_unit_of`.
+OCP marks its generated translations structurally. Pseudepigrapha-TF preserves them as `version_kind=generated_translation`, links each generated book to one source version with `translation_of`, and links individual units occurrence-by-occurrence with `translation_unit_of` when the source supports exact alignment.
 
 This workflow is standalone: it loads the exact translation-oriented feature set without assuming that the apparatus example above has already run.
 
 ```python
 from pseudepigrapha_tf import Translations
 
-app.load(" ".join(Translations.REQUIRED_FEATURES))
+features = " ".join(Translations.REQUIRED_FEATURES)
+if "translation_passage_of" in app.api.TF.features:
+    features += " translation_passage_of"
+app.load(features)
 T = Translations(app.api)
 french = T.versions(work="1En", language="French")
 generated_book = french[0]["node"]
@@ -141,6 +144,8 @@ aligned = T.aligned_units(generated_book)
 aligned[0]["source_text"]
 aligned[0]["translation_text"]
 ```
+
+In the December OCP candidate, the English and French translations of ElMod (Shepherd of Hermas, Visions 2:3:4) each cover five Greek apparatus units. Each translation appears once in `/compare` with the label **Whole passage**. Its API record has `alignment_granularity="passage"`, ordered `source_units` and `source_unit_ids`, and `None` for both scalar source fields. Requests for a subset of those five units return no passage translation. When loading TF features manually, include `translation_passage_of` if present.
 
 `Translations.aligned_units()` uses the explicit graph alignment rather than positional zipping or bare verse labels. This matters for repeated source citations such as the two Syriac `4Ezra 10:4` occurrences.
 

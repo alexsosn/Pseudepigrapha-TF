@@ -81,6 +81,7 @@ Generated from the converter's serialization-normalized supported feature and ed
 - [`generation_model`](generation_model.md)
 - [`synthetic_witness`](synthetic_witness.md)
 - [`translation_of`](translation_of.md)
+- [`translation_passage_of`](translation_passage_of.md)
 - [`translation_unit_of`](translation_unit_of.md)
 
 ## Public work metadata

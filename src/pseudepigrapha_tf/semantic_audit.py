@@ -363,6 +363,7 @@ def _graph_generated_translation_inventory(
     version_id = data.node_features.get("version_id", {})
     translation_of = data.edge_features.get("translation_of", {})
     translation_unit_of = data.edge_features.get("translation_unit_of", {})
+    passage_edges = data.edge_features.get("translation_passage_of", {})
     units_by_version: dict[str, list[int]] = {}
     for unit in node_index.get("unit", []):
         units_by_version.setdefault(str(version_id.get(unit, "")), []).append(unit)
@@ -418,6 +419,28 @@ def _graph_generated_translation_inventory(
                 continue
             for unit, expected_target in zip(group, expected_targets):
                 unit_targets = translation_unit_of.get(unit, set())
+                coarse_targets = passage_edges.get(unit, set())
+                if coarse_targets:
+                    # Audit the complete locus, independently of converter
+                    # edge construction, and reject mixed-granularity links.
+                    expected_passage = {
+                        n for (ref, _), nodes in source_groups.items()
+                        if ref == identity[0] for n in nodes
+                    }
+                    if (not unit_targets and source_book is not None
+                            and base._feature(data, "ocp_book", book) == "ElMod"
+                            and len(generated_units) == 1
+                            and len(expected_passage) == 5
+                            and coarse_targets == expected_passage
+                            and {str(base._feature(data, "unit_id", n))
+                                 for n in expected_passage} == {"1", "2", "3", "4", "5"}
+                            and not (seen_targets & coarse_targets)
+                            and all(version_kind.get(n) == "source"
+                                    and str(version_id.get(n, "")) == source_version_id
+                                    for n in coarse_targets)):
+                        aligned += 1
+                        seen_targets.update(coarse_targets)
+                    continue
                 if len(unit_targets) != 1 or source_book is None:
                     continue
                 target = next(iter(unit_targets))
@@ -448,6 +471,8 @@ def _graph_generated_translation_inventory(
             ),
             "unit_count": len(generated_units),
             "aligned_unit_count": aligned,
+            **({"alignment_granularity": "passage"}
+               if any(n in passage_edges for n in generated_units) else {}),
         })
     return records
 
@@ -647,6 +672,8 @@ def build_conversion_report(source_dir: str | Path, books: list[Book], data: TFD
     generic = data.metadata.get("", {})
     generated_alignment_ok = (
         not raw_generated_mapping_failures
+        and len(data.edge_features.get("translation_passage_of", {}))
+        == sum(r.get("alignment_granularity") == "passage" for r in raw_generated_translations)
         and base._canonical(raw_generated_translations)
         == base._canonical(graph_generated_translations)
     )
@@ -790,7 +817,7 @@ def build_conversion_report(source_dir: str | Path, books: list[Book], data: TFD
         int(record["unit_count"]) for record in raw_generated_translations
     )
     aligned_units = sum(
-        int(record["aligned_unit_count"]) for record in raw_generated_translations
+        int(record["aligned_unit_count"]) for record in graph_generated_translations
     )
 
     failed = [name for name, ok in checks.items() if not ok]

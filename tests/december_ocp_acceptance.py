@@ -1,0 +1,211 @@
+"""December OCP acceptance: immutable, unmodified upstream checkout."""
+from hashlib import sha256
+import json
+from pathlib import Path
+import subprocess
+import sys
+from tempfile import TemporaryDirectory
+from xml.etree import ElementTree as ET
+
+from pseudepigrapha_tf.cli import main
+from tf.fabric import Fabric
+
+PIN = "95da2588e0bf9caaf3dce924ecd55d187c139f49"
+CHANGED = {"PenAdam", "THez", "ElMod", "OrMan", "TJob", "ThrenSeila"}
+
+
+def verify_revised_sources(docs: Path):
+    """Check editorial divisions and witness assignments against the pinned XML."""
+    from collections import Counter
+    from pseudepigrapha_tf.conversion import build_tf_data
+    from pseudepigrapha_tf.parser import parse_bytes
+
+    def parse(name):
+        return parse_bytes((docs / name).read_bytes(), source_path=name)
+
+    data = build_tf_data([parse(name + ".xml") for name in sorted(CHANGED - {"ElMod"})])
+    f = data.node_features
+    editions = {
+        (f["ocp_book"][n], f["author"].get(n), tuple(json.loads(f["division_labels"][n])))
+        for n, kind in f["otype"].items() if kind == "book"
+    }
+    assert {
+        ("PenAdam", "Issaverdens 1901", ("Page",)),
+        ("THez", "Charles 1900", ("Chapter", "Verse")),
+        ("OrMan", "Ryle 1913", ("Chapter", "Verse")),
+        ("ThrenSeila", "James 1893", ("Section",)),
+        ("ThrenSeila", "James 1917", ("Section",)),
+    } <= editions
+
+    greek = ET.parse(docs / "TJob.xml").find("version[@title='Greek']")
+    expected = Counter(
+        (chapter.get("number") + ":" + verse.get("number"), unit.get("id"),
+         reading.get("option"), witness)
+        for chapter in greek.findall("text/div")
+        for verse in chapter.findall("div")
+        for unit in verse.findall("unit")
+        for reading in unit.findall("reading")
+        for witness in reading.get("mss", "").split()
+    )
+    actual = Counter(
+        (f["source_ref"][n], f["unit_id"][n], f["reading_option_source"].get(n),
+         f["ms_abbrev"][w])
+        for n, targets in data.edge_features["witness"].items()
+        if f["ocp_book"][n] == "TJob" and f["version_title"][n] == "Greek"
+        for w in targets
+    )
+    assert sum(expected.values()) == 25255
+    assert actual == expected
+
+
+def verify(repo: Path):
+    docs = repo / "static" / "docs"
+    def git(*args):
+        return subprocess.check_output(["git", "-C", str(repo), *args], text=True).strip()
+    assert git("rev-parse", "HEAD") == PIN
+    assert not git("status", "--porcelain", "--untracked-files=all", "--", "static/docs")
+    roots = {p.stem: ET.parse(p).getroot().tag for p in docs.glob("*.xml")}
+    assert len(roots) == 70
+    assert roots["DeathJos"] == "{http://www.tei-c.org/ns/1.0}TEI"
+    assert all(roots[work] == "book" for work in CHANGED)
+    assert (docs / "DeathJos.xml").read_bytes() == (docs / "tei/DeathJos.xml").read_bytes()
+    verify_revised_sources(docs)
+    # Independently establish the scope of the real ElMod translation.
+    from pseudepigrapha_tf.parser import parse_bytes, parse_file
+    elmod = docs / "ElMod.xml"
+    xml = ET.parse(elmod).getroot()
+    raw_versions = xml.findall("version")
+    assert len(raw_versions) == 3
+    assert [u.get("id") for u in raw_versions[0].iter("unit")] == ["1", "2", "3", "4", "5"]
+    assert [[u.get("id") for u in v.iter("unit")] for v in raw_versions[1:]] == [["en_1"], ["fr_1"]]
+    parsed = parse_bytes(elmod.read_bytes(), source_path=elmod.name)
+    assert parse_file(elmod.resolve()).generated_translations == parsed.generated_translations
+    assert len(parsed.versions) == 1
+    assert len(parsed.generated_translations) == 2
+    assert all(t.source_version_index == 0 for t in parsed.generated_translations)
+    assert all(t.alignment_granularity == "passage" for t in parsed.generated_translations)
+    from pseudepigrapha_tf.conversion import build_tf_data
+    graph = build_tf_data([parsed])
+    kinds = graph.node_features["version_kind"]
+    units = {n for n, t in graph.node_features["otype"].items() if t == "unit"}
+    original = {n for n in units if kinds[n] == "source"}
+    # Compare each witness assignment and omission directly with the XML.
+    from collections import Counter
+    expected = Counter(
+        (unit.get("id"), witness, text, not text)
+        for unit in raw_versions[0].iter("unit")
+        for reading in unit.findall("reading")
+        for text in [(reading.text or "").strip()]
+        for witness in reading.get("mss", "").split()
+    )
+    features = graph.node_features
+    actual = Counter(
+        (features["unit_id"][unit], features["ms_abbrev"][ms],
+         features["reading_text"].get(reading, ""),
+         features["is_omission"].get(reading) == 1)
+        for unit in original
+        for reading, targets in graph.edge_features["reading_of"].items() if unit in targets
+        for ms in graph.edge_features["witness"][reading]
+    )
+    assert actual == expected and actual["2", "A", "", True] == 1
+    translated = units - original
+    assert len(original) == 5 and len(translated) == 2
+    assert graph.edge_features["translation_passage_of"] == {
+        n: original for n in translated
+    }
+    assert not any(n in graph.edge_features.get("translation_unit_of", {})
+                   for n in translated)
+    from pseudepigrapha_tf.audit import build_conversion_report
+    with TemporaryDirectory() as single:
+        (Path(single) / elmod.name).write_bytes(elmod.read_bytes())
+
+        def alignment_ok():
+            report = build_conversion_report(single, [parsed], graph)
+            return report["semantic_checks"]["generated_translation_alignment"]
+
+        assert alignment_ok()
+        node = min(translated)
+        passage = graph.edge_features["translation_passage_of"]
+        exact = graph.edge_features.setdefault("translation_unit_of", {})
+        complete = passage.pop(node)
+        exact[node] = {next(n for n in original if features["unit_id"][n] == "1")}
+        assert not alignment_ok()  # false exact match to unit 1
+        passage[node] = complete
+        assert not alignment_ok()  # mixed granularity
+        del exact[node]
+        passage[node] = complete - {max(original)}
+        assert not alignment_ok()
+        passage[node] = (complete - {max(original)}) | {node}
+        assert not alignment_ok()  # right count, wrong owner
+        passage[node] = complete
+        assert alignment_ok()
+
+    with TemporaryDirectory(prefix="ocp-december-") as tmp:
+        target = Path(tmp) / "tf"
+        assert main(["convert", str(docs), "--output", str(target),
+                     "--upstream-commit", PIN]) == 0
+        report = json.loads((target / "conversion-report.json").read_text())
+        assert report["status"] == "ok", report
+        assert report["source"]["readings"] == report["graph"]["readings"]
+        assert report["provenance"]["upstream_commit"] == PIN
+        api = Fabric(locations=[str(target)], modules=[""], silent="deep").load(
+            "ocp_book version_id version_kind source_file source_sha256 source_ref",
+            silent="deep")
+        assert api is not None
+        from pseudepigrapha_tf.translations import Translations
+        translation_api = Fabric(locations=[str(target)], modules=[""], silent="deep").load(
+            " ".join((*Translations.REQUIRED_FEATURES, "translation_passage_of")), silent="deep")
+        assert translation_api is not None
+        translations = Translations(translation_api)
+        versions = translations.versions(work="ElMod")
+        assert len(versions) == 2
+        for version in versions:
+            records = translations.aligned_units(version["node"])
+            assert len(records) == 1
+            record = records[0]
+            assert record["alignment_granularity"] == "passage"
+            assert record["source_unit_ids"] == ("1", "2", "3", "4", "5")
+            assert record["source_unit"] is None
+            assert record["translation_text"]
+            assert translations.aligned_to_source_units(version["node"], record["source_units"]) == records
+            assert translations.aligned_to_source_units(
+                version["node"], record["source_units"][:-1]) == ()
+
+        from html import escape
+        from pseudepigrapha_tf.web import load_local_comparison_web_app
+        app = load_local_comparison_web_app(target, Path(__file__).resolve().parents[1] / "app")
+        source_book = versions[0]["source_node"]
+        verse, = api.L.d(source_book, otype="verse")
+        section = api.T.sectionFromNode(verse)
+        response = app.test_client().get("/compare", query_string={
+            "work": "ElMod", "chapter": section[1], "verse": section[2],
+        })
+        page = response.get_data(as_text=True)
+        assert response.status_code == 200, page[:500]
+        assert page.count("Whole passage") == 2
+        for version in versions:
+            translated_text = translations.aligned_units(version["node"])[0]["translation_text"]
+            assert page.count(escape(translated_text)) == 1
+        for work in CHANGED:
+            books = [n for n in api.F.otype.s("book") if api.F.ocp_book.v(n) == work]
+            assert books, work
+            for node in books:
+                assert api.F.source_sha256.v(node) == sha256(
+                    (docs / (work + ".xml")).read_bytes()).hexdigest()
+            verses = [n for n in api.F.otype.s("verse") if api.F.ocp_book.v(n) == work]
+            assert verses, work
+            for verse in verses:
+                assert api.T.nodeFromSection(api.T.sectionFromNode(verse)) == verse
+        # A native TEI work may be explicitly deferred until #253, but never
+        # silently dropped or imported twice.
+        death = [n for n in api.F.otype.s("book") if api.F.ocp_book.v(n) == "DeathJos"]
+        excluded = report["diagnostics"]["excluded_source_layers"]
+        assert sum(row["path"] == "tei/DeathJos.xml" for row in excluded) == 1
+        if not death:
+            assert any(row["path"] == "DeathJos.xml" for row in excluded)
+        else:
+            assert len(death) == 1
+
+
+if __name__ == "__main__":
+    verify(Path(sys.argv[1]))

@@ -10,7 +10,7 @@ from xml.sax.saxutils import escape
 
 from .graph import TFData
 from .model import Book, DivisionSpec
-from .parser import InvalidSourceError
+from .parser import ELMOD_PASSAGE_SHA256, InvalidSourceError
 from .source_structure import SourceStructureError, validate_source_structure
 from .source_versions import GENERATED_TRANSLATION_MARKER, is_wrapped_legacy_version
 from .compact_structure import is_compact_source
@@ -261,11 +261,11 @@ def _raw_inventory(source_dir: Path) -> dict:
                 "source_id": spec.source_id, "source_type": spec.source_type,
             })
 
-    from .source import is_separate_morphology
+    from .source import is_deferred_native_tei, is_separate_morphology
 
     raw_work_sources: dict[str, str] = {}
     for path in sorted(source_dir.glob("*.xml")):
-        if is_separate_morphology(path):
+        if is_separate_morphology(path) or is_deferred_native_tei(path):
             continue
         data = path.read_bytes()
         if path.name.startswith(".") or not data.strip():
@@ -346,6 +346,18 @@ def _raw_inventory(source_dir: Path) -> dict:
                         )
                         if source_signature == signature
                     ]
+                    whole_passage = False
+                    if (not candidates and path.name == "ElMod.xml"
+                            and ocp_book == "ElMod"
+                            and source_sha256 == ELMOD_PASSAGE_SHA256
+                            and len(source_versions) == 1
+                            and version.get("language") in {"English", "French"}):
+                        locus = ("Visions 2", "3", "4")
+                        if (signature == Counter({(locus, "1"): 1})
+                                and source_signatures[0] == Counter(
+                                    {(locus, str(i)): 1 for i in range(1, 6)})):
+                            candidates = source_versions[:]
+                            whole_passage = True
                     common = {
                         "ocp_book": ocp_book,
                         "version_title": version_title,
@@ -366,6 +378,7 @@ def _raw_inventory(source_dir: Path) -> dict:
                             "source_version_language": source.get("language", ""),
                             "unit_count": len(identities),
                             "aligned_unit_count": len(identities),
+                            **({"alignment_granularity": "passage"} if whole_passage else {}),
                         })
 
                 if is_wrapped_legacy_version(version):

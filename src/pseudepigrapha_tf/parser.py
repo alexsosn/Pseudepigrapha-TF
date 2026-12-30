@@ -31,6 +31,9 @@ from .source_versions import (
     is_wrapped_legacy_version,
 )
 
+# OCP 95da2588, static/docs/ElMod.xml. Re-review after any source change.
+ELMOD_PASSAGE_SHA256 = "19b649cf5f7ae10677ee33940d1e11b23667f7f8ab81e6c611be163f6e703ae5"
+
 ETHIOPIC_SEPARATORS = frozenset("፡።፣፤፥፦፧፨")
 
 
@@ -313,6 +316,7 @@ def _generated_translation_records(
     generated_elements: list[ET.Element],
     *,
     source_path: str,
+    reviewed_elmod_passage: bool = False,
 ) -> tuple[GeneratedTranslation, ...]:
     source_signatures = [Counter(_raw_unit_identities(element, generated=False)) for element in source_elements]
     records: list[GeneratedTranslation] = []
@@ -323,6 +327,20 @@ def _generated_translation_records(
         target_language = element.get("language", "")
         signature = Counter(_raw_unit_identities(element, generated=True))
         candidates = [index for index, source_signature in enumerate(source_signatures) if source_signature == signature]
+        granularity = "unit"
+        # December ElMod split the original locus into five apparatus units
+        # while retaining the two old whole-locus translations. The caller
+        # must verify the exact reviewed XML bytes before enabling this rule.
+        locus = ("Visions 2", "3", "4")
+        if (not candidates and reviewed_elmod_passage
+                and len(source_elements) == 1
+                and source_versions[0].title == "Shepherd of Hermas"
+                and target_language in {"English", "French"}
+                and signature == Counter({(locus, "1"): 1})
+                and source_signatures[0] == Counter(
+                    {(locus, str(i)): 1 for i in range(1, 6)})):
+            candidates = [0]
+            granularity = "passage"
         if len(candidates) != 1:
             reason = "no source version" if not candidates else f"{len(candidates)} source versions"
             raise InvalidSourceError(
@@ -339,6 +357,7 @@ def _generated_translation_records(
                 source_version_title=source_version.title,
                 source_version_language=source_version.language,
                 marker=GENERATED_TRANSLATION_MARKER,
+                alignment_granularity=granularity,
             )
         )
     return tuple(records)
@@ -432,6 +451,11 @@ def parse_bytes(data: bytes, *, source_path: str = "") -> Book:
             versions,
             generated_elements,
             source_path=source_path,
+            reviewed_elmod_passage=(
+                Path(source_path).name == "ElMod.xml"
+                and root.get("filename") == "ElMod"
+                and source_sha256 == ELMOD_PASSAGE_SHA256
+            ),
         )
         if generated_elements
         else ()
