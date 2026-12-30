@@ -31,6 +31,9 @@ from .source_versions import (
     is_wrapped_legacy_version,
 )
 
+# OCP 95da2588, static/docs/ElMod.xml. Re-review after any source change.
+ELMOD_PASSAGE_SHA256 = "19b649cf5f7ae10677ee33940d1e11b23667f7f8ab81e6c611be163f6e703ae5"
+
 ETHIOPIC_SEPARATORS = frozenset("፡።፣፤፥፦፧፨")
 
 
@@ -449,11 +452,9 @@ def parse_bytes(data: bytes, *, source_path: str = "") -> Book:
             generated_elements,
             source_path=source_path,
             reviewed_elmod_passage=(
-                source_path == "ElMod.xml"
+                Path(source_path).name == "ElMod.xml"
                 and root.get("filename") == "ElMod"
-                and hashlib.sha1(
-                    f"blob {len(data)}\0".encode("ascii") + data
-                ).hexdigest() == "224ec500ada6d78202545845d212730560f58e3f"
+                and source_sha256 == ELMOD_PASSAGE_SHA256
             ),
         )
         if generated_elements

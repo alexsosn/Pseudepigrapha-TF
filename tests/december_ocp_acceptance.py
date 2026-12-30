@@ -26,7 +26,7 @@ def verify(repo: Path):
     assert all(roots[work] == "book" for work in CHANGED)
     assert (docs / "DeathJos.xml").read_bytes() == (docs / "tei/DeathJos.xml").read_bytes()
     # Independently establish the scope of the real ElMod translation.
-    from pseudepigrapha_tf.parser import parse_bytes
+    from pseudepigrapha_tf.parser import parse_bytes, parse_file
     elmod = docs / "ElMod.xml"
     xml = ET.parse(elmod).getroot()
     raw_versions = xml.findall("version")
@@ -34,6 +34,7 @@ def verify(repo: Path):
     assert [u.get("id") for u in raw_versions[0].iter("unit")] == ["1", "2", "3", "4", "5"]
     assert [[u.get("id") for u in v.iter("unit")] for v in raw_versions[1:]] == [["en_1"], ["fr_1"]]
     parsed = parse_bytes(elmod.read_bytes(), source_path=elmod.name)
+    assert parse_file(elmod.resolve()).generated_translations == parsed.generated_translations
     assert len(parsed.versions) == 1
     assert len(parsed.generated_translations) == 2
     assert all(t.source_version_index == 0 for t in parsed.generated_translations)
@@ -43,6 +44,25 @@ def verify(repo: Path):
     kinds = graph.node_features["version_kind"]
     units = {n for n, t in graph.node_features["otype"].items() if t == "unit"}
     original = {n for n in units if kinds[n] == "source"}
+    # Compare each witness assignment and omission directly with the XML.
+    from collections import Counter
+    expected = Counter(
+        (unit.get("id"), witness, text, not text)
+        for unit in raw_versions[0].iter("unit")
+        for reading in unit.findall("reading")
+        for text in [(reading.text or "").strip()]
+        for witness in reading.get("mss", "").split()
+    )
+    features = graph.node_features
+    actual = Counter(
+        (features["unit_id"][unit], features["ms_abbrev"][ms],
+         features["reading_text"].get(reading, ""),
+         features["is_omission"].get(reading) == 1)
+        for unit in original
+        for reading, targets in graph.edge_features["reading_of"].items() if unit in targets
+        for ms in graph.edge_features["witness"][reading]
+    )
+    assert actual == expected and actual["2", "A", "", True] == 1
     translated = units - original
     assert len(original) == 5 and len(translated) == 2
     assert graph.edge_features["translation_passage_of"] == {
@@ -63,13 +83,15 @@ def verify(repo: Path):
         passage = graph.edge_features["translation_passage_of"]
         exact = graph.edge_features.setdefault("translation_unit_of", {})
         complete = passage.pop(node)
-        exact[node] = {min(original)}
+        exact[node] = {next(n for n in original if features["unit_id"][n] == "1")}
         assert not alignment_ok()  # false exact match to unit 1
         passage[node] = complete
         assert not alignment_ok()  # mixed granularity
         del exact[node]
         passage[node] = complete - {max(original)}
         assert not alignment_ok()
+        passage[node] = (complete - {max(original)}) | {node}
+        assert not alignment_ok()  # right count, wrong owner
         passage[node] = complete
         assert alignment_ok()
 
@@ -107,10 +129,9 @@ def verify(repo: Path):
         from html import escape
         from pseudepigrapha_tf.web import load_local_comparison_web_app
         app = load_local_comparison_web_app(target, Path(__file__).resolve().parents[1] / "app")
-        section = api.T.sectionFromNode(next(
-            n for n in api.F.otype.s("verse")
-            if api.F.ocp_book.v(n) == "ElMod" and api.F.version_kind.v(n) == "source"
-        ))
+        source_book = versions[0]["source_node"]
+        verse, = api.L.d(source_book, otype="verse")
+        section = api.T.sectionFromNode(verse)
         response = app.test_client().get("/compare", query_string={
             "work": "ElMod", "chapter": section[1], "verse": section[2],
         })

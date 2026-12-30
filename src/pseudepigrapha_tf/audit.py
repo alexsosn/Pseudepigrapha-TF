@@ -10,7 +10,7 @@ from xml.sax.saxutils import escape
 
 from .graph import TFData
 from .model import Book, DivisionSpec
-from .parser import InvalidSourceError
+from .parser import ELMOD_PASSAGE_SHA256, InvalidSourceError
 from .source_structure import SourceStructureError, validate_source_structure
 from .source_versions import GENERATED_TRANSLATION_MARKER, is_wrapped_legacy_version
 from .compact_structure import is_compact_source
@@ -349,8 +349,7 @@ def _raw_inventory(source_dir: Path) -> dict:
                     whole_passage = False
                     if (not candidates and path.name == "ElMod.xml"
                             and ocp_book == "ElMod"
-                            and hashlib.sha1(f"blob {len(data)}\0".encode("ascii") + data).hexdigest()
-                            == "224ec500ada6d78202545845d212730560f58e3f"
+                            and source_sha256 == ELMOD_PASSAGE_SHA256
                             and len(source_versions) == 1
                             and version.get("language") in {"English", "French"}):
                         locus = ("Visions 2", "3", "4")
