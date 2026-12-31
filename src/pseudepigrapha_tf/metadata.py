@@ -184,7 +184,7 @@ def _validate_preparsed_xml_identities(
     metadata loader retains its own full XML validation.
     """
 
-    from .source import is_native_tei, is_separate_morphology
+    from .source import is_separate_morphology
 
     paths = {
         path.name: path

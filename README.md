@@ -202,7 +202,10 @@ The previous separate `deathjos` command has been removed. Rebuild with
 `tei_order` for XML hierarchy and ordering. The graph retains element
 text, tails and attributes in `tei_text`, `tei_tail` and individual
 `tei_attr_` features. Inline markup shares its block's word slots.
-Out-of-block metadata and milestones use technical anchors. Use explicit
+Page milestones point to the first word on the corresponding folio.
+Header metadata uses technical anchors. Diplomatic line wraps within a
+column do not split words. Filter out slots with `tei_has_gap=1` when
+counting intact forms. Use explicit
 TEI edges for ownership and exact XML positions. The ordinary reading
 displays gap reasons and selects regularizations and expansions.
 

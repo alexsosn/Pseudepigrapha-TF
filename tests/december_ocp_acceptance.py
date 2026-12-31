@@ -32,6 +32,11 @@ def verify_deathjos(docs: Path, target: Path):
     assert [sum(F.tei_layer.v(n) == layer for n in F.otype.s("tei_ab"))
             for layer in ("diplomatic", "normalized", "translation")] == [27, 14, 14]
 
+    for page in F.otype.s("tei_pb"):
+        folio = F.tei_attr_n.v(page)
+        assert api.T.sectionFromNode(page)[1:] == (folio, "a")
+    assert any(F.tei_has_gap.v(n) for n in F.otype.s("word"))
+
     def compare(element, node):
         assert F.otype.v(node) == "tei_" + element.tag.split("}")[1]
         for key, value in element.attrib.items():
@@ -58,6 +63,7 @@ def verify_deathjos(docs: Path, target: Path):
             assert F.source_ref.v(source) == F.source_ref.v(unit)
         if F.tei_layer.v(block) == "diplomatic" and F.source_ref.v(unit) == "162r.a":
             reading, = api.E.reading_of.t(unit)
+            assert "ወስብሐት" in F.reading_text.v(reading)
             assert "ግብጽ፡[illegible]፡ብእ" in F.reading_text.v(reading)
 
 
@@ -117,6 +123,21 @@ def verify(repo: Path):
     assert all(roots[work] == "book" for work in CHANGED)
     assert (docs / "DeathJos.xml").read_bytes() == (docs / "tei/DeathJos.xml").read_bytes()
     verify_revised_sources(docs)
+    from pseudepigrapha_tf.deathjos import tree_matches
+    from pseudepigrapha_tf.source import load_source_directory
+    from pseudepigrapha_tf.conversion import build_tf_data
+    with TemporaryDirectory() as isolated:
+        path = Path(isolated) / "DeathJos.xml"
+        path.write_bytes((docs / path.name).read_bytes())
+        native_books, _ = load_source_directory(isolated)
+        native = build_tf_data(native_books)
+        assert tree_matches(path, native)
+        for name in ("tei_parent", "tei_unit"):
+            mapping = native.edge_features[name]
+            node, links = mapping.popitem()
+            assert not tree_matches(path, native)
+            mapping[node] = links
+        assert tree_matches(path, native)
     # Independently establish the scope of the real ElMod translation.
     from pseudepigrapha_tf.parser import parse_bytes, parse_file
     elmod = docs / "ElMod.xml"
@@ -269,6 +290,10 @@ def verify(repo: Path):
         html = page.get_data(as_text=True)
         assert "Diplomatic (draft)" in html and "Normalized (draft)" in html
         assert "the land of Egypt" in html and "[illegible]" in html
+        later = app.test_client().get("/compare", query_string={
+            "work": "DeathJos", "chapter": "168r", "verse": "a-lower",
+        })
+        assert later.status_code == 200 and "the land of Egypt" not in later.get_data(as_text=True)
 
 
 if __name__ == "__main__":

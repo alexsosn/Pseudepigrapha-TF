@@ -831,6 +831,10 @@ def build_conversion_report(source_dir: str | Path, books: list[Book], data: TFD
         int(record["aligned_unit_count"]) for record in graph_generated_translations
     )
 
+    if (source_dir / "DeathJos.xml").is_file():
+        from .deathjos import tree_matches
+        checks["native_tei"] = tree_matches(source_dir / "DeathJos.xml", data)
+
     failed = [name for name, ok in checks.items() if not ok]
     return {
         "status": "ok" if not failed else "failed",

@@ -1,5 +1,6 @@
 """Project the reviewed EMML 1939 TEI onto ordinary OCP sections and words."""
 from hashlib import sha256
+import re
 from xml.etree import ElementTree as ET
 
 DIGEST = "26b9a085f3090d4c561d2aa01632aa5a420b52452cc238cef4e2f61fbabaf591"
@@ -46,7 +47,11 @@ def project(root, digest):
                 pages[page] = ET.SubElement(text, "div", number=page)
             verse = ET.SubElement(pages[page], "div", number=column)
             unit = ET.SubElement(verse, "unit", id=block.attrib["n"])
-            ET.SubElement(unit, "reading", option="0", mss=siglum).text = display(block).strip()
+            reading = display(block).strip()
+            if layer == "diplomatic":
+                # Lines break within Geʽez words. Preserve lb in the TEI tree.
+                reading = reading.replace("\n", "")
+            ET.SubElement(unit, "reading", option="0", mss=siglum).text = reading
     return book
 
 
@@ -66,7 +71,12 @@ def attach(builder, book, start):
     order = {el: i for i, el in enumerate(root.iter(), 1)}
     all_slots = set().union(*(o.slots for o in units.values()))
 
-    def walk(el, parent=None, layer="document", language=None, unit=None):
+    for slot in all_slots:
+        word = builder.slot_features["g_word_utf8"].get(slot, "")
+        if re.search(r"\[(?:blot|faded|hole|illegible|stain)\]", word):
+            builder.set_slot_feature(slot, "tei_has_gap", 1)
+
+    def walk(el, parent=None, layer="document", language=None, unit=None, anchor=None):
         tag = el.tag.removeprefix(TEI)
         if tag == "teiHeader":
             layer = "header"
@@ -78,12 +88,16 @@ def attach(builder, book, start):
         key = f"DeathJos:tei:{order[el]}"
         slots = set()
         for child in el:
-            slots.update(walk(child, key, layer, language, unit))
+            if child.tag == TEI + "pb":
+                edition = "diplomatic" if layer == "layout" else layer
+                first = units[LAYERS[edition][0], child.attrib["n"] + ".a"]
+                anchor = min(first.slots)
+            slots.update(walk(child, key, layer, language, unit, anchor))
         if unit is not None:
             slots = unit.slots
         elif not slots:
             # Metadata and milestones outside blocks have technical support.
-            slots = {min(all_slots)}
+            slots = {anchor or min(all_slots)}
         attrs = {"tei_attr_" + k.replace(XML, "xml_"): v for k, v in el.attrib.items()}
         builder.node(key, "tei_" + tag, slots, ocp_book="DeathJos",
                      tei_order=order[el], tei_layer=layer, tei_language=language,
@@ -98,3 +112,55 @@ def attach(builder, book, start):
         return slots
 
     walk(root)
+
+
+def tree_matches(path, data):
+    """Check original TEI directly, independently of the OCP projection."""
+    root = ET.parse(path).getroot()
+    f, e = data.node_features, data.edge_features
+    order = f.get("tei_order", {})
+    ids = {i: n for n, i in order.items()}
+    elements = list(root.iter())
+    if len(ids) != len(order) or set(ids) != set(range(1, len(elements) + 1)):
+        return False
+    nodes = {el: ids[i] for i, el in enumerate(elements, 1)}
+    parents = {nodes[child]: {nodes[el]} for el in elements for child in el}
+    if e.get("tei_parent") != parents or f.get("tei_status", {}).get(ids[1]) != "draft":
+        return False
+    attrs = {k: v for k, v in f.items() if k.startswith("tei_attr_")}
+    links = e.get("tei_unit", {})
+    if set(links) != {nodes[el] for el in root.iter(TEI + "ab")}:
+        return False
+    for el, n in nodes.items():
+        if (f["otype"].get(n) != "tei_" + el.tag.removeprefix(TEI)
+                or f.get("tei_text", {}).get(n) != el.text
+                or f.get("tei_tail", {}).get(n) != el.tail
+                or {k: v[n] for k, v in attrs.items() if n in v}
+                != {"tei_attr_" + k.replace(XML, "xml_"): v for k, v in el.attrib.items()}):
+            return False
+    for div in root.findall(".//{*}div"):
+        layer = div.get("subtype") or div.get("type")
+        for el in div.iter():
+            if f.get("tei_layer", {}).get(nodes[el]) != layer:
+                return False
+        if layer in LAYERS:
+            blocks = {b.attrib["n"]: nodes[b] for b in div.findall(TEI + "ab")}
+            support = set().union(*(e["oslots"][n] for n in blocks.values()))
+            if e["oslots"][nodes[div]] != support:
+                return False
+            for pb in div.findall(TEI + "pb"):
+                first = blocks[pb.attrib["n"] + ".a"]
+                if e["oslots"][nodes[pb]] != {min(e["oslots"][first])}:
+                    return False
+        for block in div.findall(TEI + "ab"):
+            targets = links[nodes[block]]
+            if len(targets) != 1:
+                return False
+            unit = next(iter(targets))
+            if (f["otype"].get(unit) != "unit"
+                    or f["ocp_book"].get(unit) != "DeathJos"
+                    or f["source_ref"].get(unit) != block.get("n")
+                    or f["version_title"].get(unit) != LAYERS[layer][0]
+                    or e["oslots"].get(unit) != e["oslots"].get(nodes[block])):
+                return False
+    return True
