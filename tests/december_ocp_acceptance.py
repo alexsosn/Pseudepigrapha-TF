@@ -33,6 +33,9 @@ def verify_deathjos(docs: Path, target: Path):
             for layer in ("diplomatic", "normalized", "translation")] == [27, 14, 14]
 
     def compare(element, node):
+        assert api.T.text(node, fmt="text-xml-full", descend=True) == "".join(element.itertext())
+        if element.tag.endswith("}choice"):
+            assert api.T.text(node, descend=True) == element[1].text
         assert F.otype.v(node) == "tei_" + element.tag.split("}")[1]
         for key, value in element.attrib.items():
             name = key.replace("{http://www.w3.org/XML/1998/namespace}", "xml_")
@@ -44,6 +47,8 @@ def verify_deathjos(docs: Path, target: Path):
             compare(child, target_node)
 
     compare(ET.parse(docs / "DeathJos.xml").getroot(), root)
+    first = min(F.otype.s("tei_ab"), key=F.tei_order.v)
+    assert "ግብጽ፡[illegible]፡ብእ" in api.T.text(first, descend=True)
 
 
 def verify_revised_sources(docs: Path):
