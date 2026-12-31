@@ -130,6 +130,15 @@ def verify(repo: Path):
         complete = passage.pop(node)
         exact[node] = {next(n for n in original if features["unit_id"][n] == "1")}
         assert not alignment_ok()  # false exact match to unit 1
+        passage[node] = set()
+        assert not alignment_ok()  # cleared key must not certify an exact link
+        from pseudepigrapha_tf.conversion import _validate_generated_alignment
+        try:
+            _validate_generated_alignment(graph)
+        except ValueError as exc:
+            assert "whole-passage" in str(exc)
+        else:
+            raise AssertionError("empty passage with exact fallback accepted")
         passage[node] = complete
         assert not alignment_ok()  # mixed granularity
         del exact[node]

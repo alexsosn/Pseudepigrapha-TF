@@ -420,7 +420,7 @@ def _graph_generated_translation_inventory(
             for unit, expected_target in zip(group, expected_targets):
                 unit_targets = translation_unit_of.get(unit, set())
                 coarse_targets = passage_edges.get(unit, set())
-                if coarse_targets:
+                if unit in passage_edges:
                     # Audit the complete locus, independently of converter
                     # edge construction, and reject mixed-granularity links.
                     expected_passage = {
@@ -472,7 +472,7 @@ def _graph_generated_translation_inventory(
             "unit_count": len(generated_units),
             "aligned_unit_count": aligned,
             **({"alignment_granularity": "passage"}
-               if any(n in passage_edges for n in generated_units) else {}),
+               if any(passage_edges.get(n) for n in generated_units) else {}),
         })
     return records
 

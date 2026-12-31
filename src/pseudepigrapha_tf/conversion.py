@@ -243,7 +243,7 @@ def _validate_generated_alignment(data: TFData) -> None:
         elif node_type == "unit":
             targets = translation_unit_of.get(node, set())
             coarse = passage_edges.get(node, set())
-            if coarse:
+            if node in passage_edges:
                 owner = books_by_version.get(version_ids.get(node))
                 source_books = translation_of.get(owner, set())
                 source_versions = {version_ids.get(n) for n in source_books}
