@@ -114,7 +114,7 @@ def documentation_category(name: str, *, kind: str) -> str:
     if kind == "edge":
         if name == "oslots":
             return "Text-Fabric warp and section/text features"
-        if name in {"translation_of", "translation_unit_of"}:
+        if name in {"translation_of", "translation_unit_of", "translation_passage_of"}:
             return "Generated-translation features/relations"
         if name in {
             "reading_of",

@@ -14,7 +14,7 @@ def test_software_release_is_distinct_from_legacy_data_release():
     manifest = json.loads((ROOT / "agora.materializer.json").read_text())
     assert project["version"] == manifest["plugin"]["version"] == "1.2.0"
     assert manifest["materializers"][0]["acquisition"][0]["ref"] == (
-        "853a64b623de296d2b8532a43593607772e7c45a"
+        "95da2588e0bf9caaf3dce924ecd55d187c139f49"
     )
     text = (ROOT / ".github/workflows/test.yml").read_text()
     job = yaml.safe_load(text)["jobs"]["publish-software-1-2"]
@@ -22,9 +22,12 @@ def test_software_release_is_distinct_from_legacy_data_release():
                                 "pinned-upstream-integration"}
     assert "github.event_name == 'push'" in job["if"]
     assert "refs/heads/main" in job["if"]
+    assert "[release-v1.2.0]" in job["if"]
     assert job["permissions"] == {"contents": "write"}
     commands = "\n".join(step.get("run", "") for step in job["steps"])
     assert "gh release create" in commands
+    assert "gh release download" in commands
+    assert commands.index('cmp "$wheel"') < commands.index("gh release edit")
     assert "--latest=false" in commands
     assert "--target" in commands
     integration = yaml.safe_load(text)["jobs"]["pinned-upstream-integration"]

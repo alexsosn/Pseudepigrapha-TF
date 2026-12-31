@@ -171,6 +171,9 @@ class GeneratedTranslation:
     # They remain unknown until conversion is tied to an evidenced snapshot.
     generation_method: str = ""
     generation_model: str = ""
+    # "passage" is an explicitly reviewed whole-locus alignment, not an
+    # inferred correspondence between individual apparatus units.
+    alignment_granularity: str = "unit"
 
 
 @dataclass
@@ -183,3 +186,4 @@ class Book:
     source_sha256: str = ""
     excluded_generated_translations: tuple[GeneratedTranslationExclusion, ...] = ()
     generated_translations: tuple[GeneratedTranslation, ...] = ()
+    native_tei: bytes = b""

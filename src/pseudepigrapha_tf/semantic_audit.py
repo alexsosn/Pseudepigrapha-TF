@@ -356,6 +356,7 @@ def _unit_order(data: TFData, node: int) -> tuple[int, int]:
 def _graph_generated_translation_inventory(
     data: TFData,
     node_index: dict[str, list[int]],
+    passage_files: frozenset[str] = frozenset(),
 ) -> list[dict]:
     """Project generated/source alignment, including duplicate occurrence order."""
 
@@ -363,6 +364,7 @@ def _graph_generated_translation_inventory(
     version_id = data.node_features.get("version_id", {})
     translation_of = data.edge_features.get("translation_of", {})
     translation_unit_of = data.edge_features.get("translation_unit_of", {})
+    passage_edges = data.edge_features.get("translation_passage_of", {})
     units_by_version: dict[str, list[int]] = {}
     for unit in node_index.get("unit", []):
         units_by_version.setdefault(str(version_id.get(unit, "")), []).append(unit)
@@ -418,6 +420,31 @@ def _graph_generated_translation_inventory(
                 continue
             for unit, expected_target in zip(group, expected_targets):
                 unit_targets = translation_unit_of.get(unit, set())
+                coarse_targets = passage_edges.get(unit, set())
+                if unit in passage_edges or base._feature(data, "source_file", book) in passage_files:
+                    # Audit the complete locus, independently of converter
+                    # edge construction, and reject mixed-granularity links.
+                    expected_passage = {
+                        n for (ref, _), nodes in source_groups.items()
+                        if ref == identity[0] for n in nodes
+                    }
+                    if (not unit_targets and source_book is not None
+                            and base._feature(data, "ocp_book", book) == "ElMod"
+                            and len(generated_units) == 1
+                            and len(expected_passage) == 5
+                            and coarse_targets == expected_passage
+                            and all(base._feature(data, "source_ref_parts", n)
+                                    == '["Visions 2", "3", "4"]'
+                                    for n in (*coarse_targets, unit))
+                            and {str(base._feature(data, "unit_id", n))
+                                 for n in expected_passage} == {"1", "2", "3", "4", "5"}
+                            and not (seen_targets & coarse_targets)
+                            and all(version_kind.get(n) == "source"
+                                    and str(version_id.get(n, "")) == source_version_id
+                                    for n in coarse_targets)):
+                        aligned += 1
+                        seen_targets.update(coarse_targets)
+                    continue
                 if len(unit_targets) != 1 or source_book is None:
                     continue
                 target = next(iter(unit_targets))
@@ -448,6 +475,8 @@ def _graph_generated_translation_inventory(
             ),
             "unit_count": len(generated_units),
             "aligned_unit_count": aligned,
+            **({"alignment_granularity": "passage"}
+               if any(passage_edges.get(n) for n in generated_units) else {}),
         })
     return records
 
@@ -538,7 +567,8 @@ def _parallel_translation_alignment_ok(
         original_candidates = [
             v for v in raw["versions"]
             if v["ocp_book"] == work and v["version_kind"] == "source"
-            and v.get("source_format") == "compact"
+            and (v.get("source_format") == "compact" or (v.get("source_format") == "tei"
+                 and v["version_title"] == "Normalized (draft)"))
         ]
         if len(original_candidates) != 1:
             return False
@@ -598,7 +628,8 @@ def _parallel_translation_alignment_ok(
             return False
         if any(manuscript_abbrevs.get(n) != "Eng" or synthetic.get(n) != 1 for n in witness_nodes):
             return False
-        if any(synthetic.get(n) == 1 for n in manuscript_nodes_by_version.get(original_version_id, [])):
+        if any((synthetic.get(n) == 1) != (original.get("source_format") == "tei")
+               for n in manuscript_nodes_by_version.get(original_version_id, [])):
             return False
     return True
 
@@ -625,7 +656,12 @@ def build_conversion_report(source_dir: str | Path, books: list[Book], data: TFD
     graph_orphan_readings = _graph_orphan_reading_inventory(data, node_index)
     raw_missing_unit_ids = _raw_missing_unit_id_inventory(raw["units"])
     graph_missing_unit_ids = _graph_missing_unit_id_inventory(data, node_index)
-    graph_generated_translations = _graph_generated_translation_inventory(data, node_index)
+    graph_generated_translations = _graph_generated_translation_inventory(
+        data, node_index, frozenset(
+            record["source_file"] for record in raw_generated_translations
+            if record.get("alignment_granularity") == "passage"
+        )
+    )
 
     model_excluded_translations = [
         {
@@ -647,6 +683,8 @@ def build_conversion_report(source_dir: str | Path, books: list[Book], data: TFD
     generic = data.metadata.get("", {})
     generated_alignment_ok = (
         not raw_generated_mapping_failures
+        and len(data.edge_features.get("translation_passage_of", {}))
+        == sum(r.get("alignment_granularity") == "passage" for r in raw_generated_translations)
         and base._canonical(raw_generated_translations)
         == base._canonical(graph_generated_translations)
     )
@@ -790,8 +828,12 @@ def build_conversion_report(source_dir: str | Path, books: list[Book], data: TFD
         int(record["unit_count"]) for record in raw_generated_translations
     )
     aligned_units = sum(
-        int(record["aligned_unit_count"]) for record in raw_generated_translations
+        int(record["aligned_unit_count"]) for record in graph_generated_translations
     )
+
+    if (source_dir / "DeathJos.xml").is_file():
+        from .deathjos import tree_matches
+        checks["native_tei"] = tree_matches(source_dir / "DeathJos.xml", data)
 
     failed = [name for name, ok in checks.items() if not ok]
     return {

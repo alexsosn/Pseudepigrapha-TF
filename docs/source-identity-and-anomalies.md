@@ -49,7 +49,7 @@ before constructing `WorkMetadata(api)`, then `M["5Ezra"]["author"]`
 can return the newly supplied source value. Do not request the optional
 features from the older published corpus.
 
-The in-repository 2026 acceptance converts **66 of 67 nonempty**
+The November regression test converts **66 of 67 nonempty**
 root-level XMLs, including all six compact original/English pairs, plus
 all **61 public metadata records**. The 67th `ApDan_TEI.xml` supplies
 a restricted and aligned morphology layer rather than an independent
@@ -108,7 +108,7 @@ remain available and the projected verse has its own exact unit
 additional XML divisions.
 
 PR #233 audited a 60-work subset, and #249 completed direct conversion
-of all 66 independent root Grammateus/compact documents from the original
+of all 66 November independent root Grammateus/compact documents from the original
 checkout, retaining all 61 public metadata records. The separate
 `ApDan_TEI.xml` and generated `tei/` mirrors are explicitly reported as
 non-independent layers, not silently counted as additional editions.
@@ -156,3 +156,9 @@ Known source structures are preserved explicitly instead of being silently disca
 - Empty source `<div>` elements remain `div` nodes with `is_empty_div=1`; technical Text-Fabric anchors never create fake text sections.
 
 Unsupported source children, unsupported attributes, ambiguous duplicate manuscript abbreviations, and unrecognized blank identity fields fail loudly before conversion. Record-specific exceptions are added only after pinned-source research plus a dedicated regression test.
+
+## December materializer source
+
+The v1.2.0 manifest uses OCP `95da2588e0bf9caaf3dce924ecd55d187c139f49`.
+The 69 independent documents include DeathJos as native TEI. The November
+counts above describe the earlier regression fixture.

@@ -2,7 +2,7 @@
 
 Pseudepigrapha-TF is an MIT-licensed converter from the [Online Critical Pseudepigrapha (OCP)](https://github.com/OnlineCriticalPseudepigrapha/Online-Critical-Pseudepigrapha) to [Text-Fabric](https://annotation.github.io/text-fabric/tf/), with Python research helpers for apparatus, translation, metadata and local comparison.
 
-The primary distribution target is **local materialization through [Agora](docs/agora-materialization.md)**: Agora obtains OCP source files directly and runs the installed converter. The v1.2.0 materializer manifest selects OCP commit `853a64b623de296d2b8532a43593607772e7c45a`. It converts the upstream checkout directly; the Agora registry updates independently. Existing published v1.1 corpus archives remain usable as a legacy option. Software releases do not depend on publishing or clearing redistribution of new data archives.
+The primary distribution target is **local materialization through [Agora](docs/agora-materialization.md)**: Agora obtains OCP source files directly and runs the installed converter. The v1.2.0 materializer manifest selects OCP commit `95da2588e0bf9caaf3dce924ecd55d187c139f49`. It converts the upstream checkout directly; the Agora registry updates independently. Existing published v1.1 corpus archives remain usable as a legacy option. Software releases do not depend on publishing or clearing redistribution of new data archives.
 
 The current development package requires **Python 3.12+** and Text-Fabric **13.1.x**. CI runs its full corpus/source-fidelity suite on 3.12 and independently builds and installs a wheel in a clean **Python 3.14** environment for a real Text-Fabric passage, apparatus, stock-browser and HTTP comparison smoke. Python 3.10 has reached end of life and is no longer supported. This support statement applies to code on `main`; published v1.1 dataset assets are unchanged.
 
@@ -13,7 +13,7 @@ Install via Agora's [materializer catalog](https://github.com/alexsosn/Agora/blo
 ```bash
 python -m pip install "git+https://github.com/alexsosn/Pseudepigrapha-TF.git@v1.2.0"
 git clone https://github.com/OnlineCriticalPseudepigrapha/Online-Critical-Pseudepigrapha.git
-git -C Online-Critical-Pseudepigrapha checkout 853a64b623de296d2b8532a43593607772e7c45a
+git -C Online-Critical-Pseudepigrapha checkout 95da2588e0bf9caaf3dce924ecd55d187c139f49
 pseudepigrapha-tf convert Online-Critical-Pseudepigrapha/static/docs --output tf/1.1
 ```
 
@@ -150,14 +150,17 @@ See [apparatus helper loading contracts](docs/apparatus.md) for selective-load d
 
 ## Generated translations
 
-OCP marks its generated translations structurally. Pseudepigrapha-TF preserves them as `version_kind=generated_translation`, links each generated book to one source version with `translation_of`, and links generated units occurrence-by-occurrence with `translation_unit_of`.
+OCP marks its generated translations structurally. Pseudepigrapha-TF preserves them as `version_kind=generated_translation`, links each generated book to one source version with `translation_of`, and links individual units occurrence-by-occurrence with `translation_unit_of` when the source supports exact alignment.
 
 This workflow is standalone: it loads the exact translation-oriented feature set without assuming that the apparatus example above has already run.
 
 ```python
 from pseudepigrapha_tf import Translations
 
-app.load(" ".join(Translations.REQUIRED_FEATURES))
+features = " ".join(Translations.REQUIRED_FEATURES)
+if "translation_passage_of" in app.api.TF.features:
+    features += " translation_passage_of"
+app.load(features)
 T = Translations(app.api)
 french = T.versions(work="1En", language="French")
 generated_book = french[0]["node"]
@@ -166,6 +169,8 @@ aligned = T.aligned_units(generated_book)
 aligned[0]["source_text"]
 aligned[0]["translation_text"]
 ```
+
+In the December OCP candidate, the English and French translations of ElMod (Shepherd of Hermas, Visions 2:3:4) each cover five Greek apparatus units. Each translation appears once in `/compare` with the label **Whole passage**. Its API record has `alignment_granularity="passage"`, ordered `source_units` and `source_unit_ids`, and `None` for both scalar source fields. Requests for a subset of those five units return no passage translation. When loading TF features manually, include `translation_passage_of` if present.
 
 `Translations.aligned_units()` uses the explicit graph alignment rather than positional zipping or bare verse labels. This matters for repeated source citations such as the two Syriac `4Ezra 10:4` occurrences.
 
@@ -192,6 +197,43 @@ separate ApDan morphology source and derived TEI mirrors as explicit exclusions
 from the independent textual editions. The older v1.1 published dataset does not
 contain these additions.
 See [the source and fidelity notes](docs/source-identity-and-anomalies.md).
+
+## Death of Joseph (DeathJos, EMML 1939)
+
+The ordinary `convert` command includes the DeathJos TEI from OCP
+`95da2588e0bf9caaf3dce924ecd55d187c139f49` in the same word-based corpus.
+The duplicate in `tei/` is checked and skipped. Ken Penner's edition of
+CAVT 117 (EMML 1939) is an **unreviewed draft**.
+
+Use `/compare?work=DeathJos&chapter=162r&verse=a` for the first column.
+The diplomatic and normalized versions share the usual book, chapter
+(folio), verse (column), unit, reading and word types. The English parallel
+translation aligns to the normalized version. Both cover 14 blocks through
+165r.b. The diplomatic version covers 27 blocks including 168r.a-lower.
+
+```python
+from tf.fabric import Fabric
+
+tf = Fabric(locations=["./tf"], modules=[""], silent="deep")
+api = tf.load("ocp_book version_title source_ref tei_unit tei_layer tei_attr_n")
+F, E, T = api.F, api.E, api.T
+for block in F.otype.s("tei_ab"):
+    if F.tei_layer.v(block) == "diplomatic":
+        unit, = E.tei_unit.f(block)
+        print(T.sectionFromNode(unit), T.text(unit, descend=True))
+```
+
+The previous separate `deathjos` command has been removed. Rebuild with
+`convert` from the original OCP docs directory. Use `tei_parent` and
+`tei_order` for XML hierarchy and ordering. The graph retains element
+text, tails and attributes in `tei_text`, `tei_tail` and individual
+`tei_attr_` features. Inline markup shares its block's word slots.
+Page milestones point to the first word on the corresponding folio.
+Header metadata uses technical anchors. Diplomatic line wraps within a
+column do not split words. Filter out slots with `tei_has_gap=1` when
+counting intact forms. Use explicit
+TEI edges for ownership and exact XML positions. The ordinary reading
+displays gap reasons and selects regularizations and expansions.
 
 ## Optional ApDan TEI morphology (local CC BY-NC module)
 
@@ -263,11 +305,11 @@ with respect to source and TF files; Text-Fabric may maintain its usual
 local load caches. Redistribution rights for the catalogue are not
 attested; the lookup operates on a local copy.
 
-At the reviewed 2026 snapshot, 50 catalogue rows claim 49 distinct
-existing source filenames; 37 rows declare missing filenames and 212
-have no filename. Six plausible stale names (including `CithDav.xml`
-versus `CithDavid.xml`) require editorial confirmation rather than
-automatic aliases. See [research #246](https://github.com/alexsosn/Pseudepigrapha-TF/issues/246).
+The December snapshot has 299 catalogue entries. Of these, 61 match
+distinct TF source files, 28 name missing files and 210 name no file.
+Eight converted files have no catalogue match, including PenAdam.xml.
+Filename matches preserve catalogue claims without inferring identity.
+See [research #246](https://github.com/alexsosn/Pseudepigrapha-TF/issues/246).
 
 ## Browse and compare
 
@@ -382,7 +424,7 @@ For the current Agora source (also tested directly in CI):
 
 ```bash
 git clone https://github.com/OnlineCriticalPseudepigrapha/Online-Critical-Pseudepigrapha.git
-git -C Online-Critical-Pseudepigrapha checkout 853a64b623de296d2b8532a43593607772e7c45a
+git -C Online-Critical-Pseudepigrapha checkout 95da2588e0bf9caaf3dce924ecd55d187c139f49
 pseudepigrapha-tf convert Online-Critical-Pseudepigrapha/static/docs --output tf/1.1
 ```
 

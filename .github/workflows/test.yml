@@ -123,6 +123,11 @@ jobs:
           git -C /tmp/ocp worktree add --detach /tmp/ocp-2026 853a64b623de296d2b8532a43593607772e7c45a
       - name: Validate 66 OCP 2026 Grammateus and compact works through native TF APIs
         run: python tests/candidate_ocp_acceptance.py /tmp/ocp-2026
+      - name: Checkout immutable December OCP candidate
+        run: |
+          git -C /tmp/ocp worktree add --detach /tmp/ocp-december 95da2588e0bf9caaf3dce924ecd55d187c139f49
+      - name: Validate December OCP conversion and source provenance
+        run: python tests/december_ocp_acceptance.py /tmp/ocp-december
       - name: Convert and audit complete OCP XML set
         run: |
           time pseudepigrapha-tf convert /tmp/ocp/static/docs \
@@ -577,7 +582,7 @@ jobs:
   publish-software-1-2:
     # One-time software-only release; never publish generated corpus assets.
     needs: [unit-and-tf, python-314-installed-wheel-smoke, pinned-upstream-integration]
-    if: github.event_name == 'push' && github.ref == 'refs/heads/main' && github.repository == 'alexsosn/Pseudepigrapha-TF'
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main' && github.repository == 'alexsosn/Pseudepigrapha-TF' && contains(github.event.head_commit.message, '[release-v1.2.0]')
     permissions:
       contents: write
     runs-on: ubuntu-latest
@@ -606,26 +611,12 @@ jobs:
           assert "v" + project["version"] == os.environ["RELEASE_TAG"]
           assert project["version"] == manifest["plugin"]["version"]
           PY
-          if gh release view "$RELEASE_TAG" --json isDraft,isPrerelease,assets > /tmp/software-release.json; then
-            python - <<'PY'
-          import json
-          from pathlib import Path
-          release = json.loads(Path("/tmp/software-release.json").read_text())
-          assert not release["isDraft"] and not release["isPrerelease"]
-          assert {asset["name"] for asset in release["assets"]} == {"pseudepigrapha_tf-1.2.0-py3-none-any.whl"}
-          PY
-            echo "publish=false" >> "$GITHUB_OUTPUT"
-          else
-            echo "publish=true" >> "$GITHUB_OUTPUT"
-          fi
       - name: Download the exact CI-tested software wheel
-        if: steps.release.outputs.publish == 'true'
         uses: actions/download-artifact@v4
         with:
           name: tested-software-wheel
           path: dist
       - name: Publish immutable software release only
-        if: steps.release.outputs.publish == 'true'
         run: |
           set -euo pipefail
           test "$(git ls-remote origin refs/heads/main | cut -f1)" = "$GITHUB_SHA"
@@ -637,16 +628,28 @@ jobs:
             test "$tag_commit" = "$GITHUB_SHA"
           fi
           test "$(git ls-remote origin "refs/tags/$RELEASE_TAG" | cut -f1)" = "$GITHUB_SHA"
-          gh release create "$RELEASE_TAG" dist/pseudepigrapha_tf-1.2.0-py3-none-any.whl \
-            --verify-tag --target "$GITHUB_SHA" --draft --latest=false \
-            --title "Pseudepigrapha-TF 1.2.0 (converter software)" \
-            --notes-file docs/software-release-1.2.md
-          gh release view "$RELEASE_TAG" --json isDraft,isPrerelease,assets > /tmp/software-draft.json
+          wheel=dist/pseudepigrapha_tf-1.2.0-py3-none-any.whl
+          if ! gh release view "$RELEASE_TAG" --json isDraft >/dev/null; then
+            gh release create "$RELEASE_TAG" "$wheel" \
+              --verify-tag --target "$GITHUB_SHA" --draft --latest=false \
+              --title "Pseudepigrapha-TF 1.2.0 (converter software)" \
+              --notes-file docs/software-release-1.2.md
+          fi
+          if [[ "$(gh release view "$RELEASE_TAG" --json isDraft,assets --jq '.isDraft and (.assets | length == 0)')" == true ]]; then
+            gh release upload "$RELEASE_TAG" "$wheel"
+          fi
+          gh release view "$RELEASE_TAG" --json isDraft,isPrerelease,assets > /tmp/software-release.json
           python - <<'PY'
           import json
           from pathlib import Path
-          release = json.loads(Path("/tmp/software-draft.json").read_text())
-          assert release["isDraft"] and not release["isPrerelease"]
-          assert {asset["name"] for asset in release["assets"]} == {"pseudepigrapha_tf-1.2.0-py3-none-any.whl"}
+          release = json.loads(Path("/tmp/software-release.json").read_text())
+          assert not release["isPrerelease"]
+          assert [a["name"] for a in release["assets"]] == ["pseudepigrapha_tf-1.2.0-py3-none-any.whl"]
           PY
-          gh release edit "$RELEASE_TAG" --draft=false --latest=false
+          mkdir -p /tmp/software-download
+          gh release download "$RELEASE_TAG" --pattern "$(basename "$wheel")" --dir /tmp/software-download
+          cmp "$wheel" "/tmp/software-download/$(basename "$wheel")"
+          if [[ "$(gh release view "$RELEASE_TAG" --json isDraft --jq .isDraft)" == true ]]; then
+            gh release edit "$RELEASE_TAG" --draft=false --latest=false
+          fi
+          test "$(gh release view "$RELEASE_TAG" --json isDraft --jq .isDraft)" = false

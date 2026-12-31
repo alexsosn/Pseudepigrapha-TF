@@ -42,6 +42,6 @@ def test_agora_materializer_manifest_declares_ocp_to_tf_contract():
 
     acquisitions = {item["type"]: item for item in materializer["acquisition"]}
     assert acquisitions["git"]["url"].endswith("Online-Critical-Pseudepigrapha.git")
-    assert acquisitions["git"]["ref"] == "853a64b623de296d2b8532a43593607772e7c45a"
+    assert acquisitions["git"]["ref"] == "95da2588e0bf9caaf3dce924ecd55d187c139f49"
     assert acquisitions["git"]["subpath"] == "static/docs"
     assert acquisitions["user-local"]["path_type"] == "directory"

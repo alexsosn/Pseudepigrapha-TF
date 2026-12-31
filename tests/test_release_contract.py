@@ -42,7 +42,7 @@ def test_release_source_identity_is_consistent_across_current_contract() -> None
         for item in manifest["materializers"][0]["acquisition"]
         if item["type"] == "git"
     )
-    assert git_acquisition["ref"] == "853a64b623de296d2b8532a43593607772e7c45a"
+    assert git_acquisition["ref"] == "95da2588e0bf9caaf3dce924ecd55d187c139f49"
 
     workflow = Path(".github/workflows/test.yml").read_text(encoding="utf-8")
     readme = Path("README.md").read_text(encoding="utf-8")

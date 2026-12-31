@@ -221,6 +221,12 @@ def _validate_generated_alignment(data: TFData) -> None:
     translation_of = data.edge_features.get("translation_of", {})
     translation_unit_of = data.edge_features.get("translation_unit_of", {})
 
+    passage_edges = data.edge_features.get("translation_passage_of", {})
+    version_ids = data.node_features.get("version_id", {})
+    refs = data.node_features.get("source_ref_parts", {})
+    unit_ids = data.node_features.get("unit_id", {})
+    work_ids = data.node_features.get("ocp_book", {})
+    books_by_version = {version_ids.get(n): n for n, t in otype.items() if t == "book"}
     errors: list[str] = []
     book_contract = EDGE_FEATURE_CONTRACTS["translation_of"]
     unit_contract = EDGE_FEATURE_CONTRACTS["translation_unit_of"]
@@ -236,6 +242,20 @@ def _validate_generated_alignment(data: TFData) -> None:
                 errors.append(f"generated book {node} translation_of target is not a source version")
         elif node_type == "unit":
             targets = translation_unit_of.get(node, set())
+            coarse = passage_edges.get(node, set())
+            if node in passage_edges:
+                owner = books_by_version.get(version_ids.get(node))
+                source_books = translation_of.get(owner, set())
+                source_versions = {version_ids.get(n) for n in source_books}
+                if (targets or node_kind != "generated_translation"
+                        or work_ids.get(node) != "ElMod"
+                        or len(coarse) != 5 or len(source_books) != 1
+                        or {unit_ids.get(n) for n in coarse} != {"1", "2", "3", "4", "5"}
+                        or any(otype.get(n) != "unit" or kind.get(n) != "source"
+                               or version_ids.get(n) not in source_versions
+                               or refs.get(n) != refs.get(node) for n in coarse)):
+                    errors.append(f"invalid whole-passage alignment for unit {node}")
+                continue
             if not unit_contract["minTargets"] <= len(targets) <= unit_contract["maxTargets"]:
                 errors.append(
                     f"generated unit {node} has {len(targets)} translation_unit_of targets; expected exactly 1"
@@ -255,6 +275,9 @@ def _validate_generated_alignment(data: TFData) -> None:
         for target in targets:
             if otype.get(target) != "unit" or kind.get(target) != "source":
                 errors.append(f"translation_unit_of target {target} is not a source unit")
+    for node in passage_edges:
+        if otype.get(node) != "unit" or kind.get(node) != "generated_translation":
+            errors.append(f"invalid translation_passage_of source {node}")
     if errors:
         raise ValueError("invalid generated translation alignment: " + "; ".join(errors))
 
@@ -697,6 +720,22 @@ def _add_generated_translation(
     prefix = f"{language[:2]}_" if language else ""
     generated_units = _unit_key_index(builder, object_start, strip_prefix=prefix)
     source_units = source_graph.units_by_identity
+    if translation.alignment_granularity == "passage":
+        locus = ("Visions 2", "3", "4")
+        # A coarse link covers all five units, not an arbitrary first unit.
+        from .parser import ELMOD_PASSAGE_SHA256
+        if (book.filename != "ElMod" or book.source_sha256 != ELMOD_PASSAGE_SHA256
+                or set(generated_units) != {(locus, "1")}
+                or set(source_units) != {(locus, str(i)) for i in range(1, 6)}
+                or any(len(keys) != 1 for keys in
+                       (*generated_units.values(), *source_units.values()))):
+            raise ValueError("unreviewed or ambiguous passage alignment")
+        generated_key = generated_units[(locus, "1")][0]
+        for keys in source_units.values():
+            builder.edge("translation_passage_of", generated_key, keys[0])
+        return
+    if translation.alignment_granularity != "unit":
+        raise ValueError("unknown translation alignment granularity")
     if set(generated_units) != set(source_units):
         missing = sorted(set(source_units) - set(generated_units), key=repr)[:3]
         extra = sorted(set(generated_units) - set(source_units), key=repr)[:3]
@@ -731,6 +770,7 @@ def build_tf_data(
     pending: list[_PendingMetadataVersion] = []
 
     for bidx, (book, shapes) in enumerate(zip(books, book_shapes), 1):
+        tei_start = len(builder.objects)
         version_ids = _book_ids(book)
         book_anchor: int | None = None
         metadata: list[_PendingMetadataVersion] = []
@@ -769,7 +809,7 @@ def build_tf_data(
                 _stamp_version_identity(builder, start, version_id)
                 if version.kind not in {"source", "parallel_translation"}:
                     raise ValueError(f"{book.filename}/{version.title}: invalid source kind {version.kind!r}")
-                if version.kind == "parallel_translation" and version.source_format != "compact":
+                if version.kind == "parallel_translation" and version.source_format != "compact" and not book.native_tei:
                     raise ValueError("parallel translation must have validated compact source format")
                 _stamp_version_kind(builder, start, first_slot, version.kind)
                 vkey = f"book:{bidx}:version:{vidx}"
@@ -809,6 +849,9 @@ def build_tf_data(
             else:
                 metadata.append(_PendingMetadataVersion(book, version, version_id, bidx, vidx))
 
+        if book.native_tei:
+            from .deathjos import attach
+            attach(builder, book, tei_start)
         generated_id_counts: dict[str, int] = {}
         generation_method, generation_model = PINNED_GENERATION_PROVENANCE.get(
             upstream_commit, ("", "")

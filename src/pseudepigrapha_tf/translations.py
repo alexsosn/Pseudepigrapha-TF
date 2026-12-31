@@ -151,8 +151,45 @@ class Translations:
             raise ValueError(f"unit {unit} has {len(primary)} primary readings; expected exactly 1")
         return str(reading_text.v(primary[0]) or "")
 
+    def _alignment_edges(self):
+        edges = self.api.E
+        exact = getattr(edges, "translation_unit_of", None)
+        passage = getattr(edges, "translation_passage_of", None)
+        available = getattr(getattr(self.api, "TF", None), "features", {}) or {}
+        if passage is None and "translation_passage_of" in available:
+            self._require_edge("translation_passage_of")
+        if exact is None and (passage is None or "translation_unit_of" in available):
+            self._require_edge("translation_unit_of")
+        return exact, passage
+
     def _aligned_unit(self, generated_unit: int) -> dict[str, object]:
-        targets = tuple(self._require_edge("translation_unit_of").f(generated_unit))
+        exact, passage = self._alignment_edges()
+        targets = tuple(exact.f(generated_unit)) if exact else ()
+        span = tuple(passage.f(generated_unit)) if passage else ()
+        if span:
+            verses = tuple(self.api.L.u(span[0], otype="verse"))
+            books = tuple(self.api.L.u(generated_unit, otype="book"))
+            ref = self._require_feature("source_ref").v(generated_unit)
+            if (targets or len(verses) != 1 or len(books) != 1 or not ref
+                    or len(set(span)) < 2 or len(set(span)) != len(span)
+                    or set(span) != set(self.api.L.d(verses[0], otype="unit"))
+                    or tuple(self.api.L.u(verses[0], otype="book")) != (self.source_version(books[0]),)
+                    or any(self.api.F.source_ref.v(n) != ref for n in span)):
+                raise ValueError(f"invalid whole-passage alignment for unit {generated_unit}")
+            index = self._require_feature("unit_index")
+            ordered = tuple(sorted(span, key=lambda n: (index.v(n) or 0, n)))
+            return {
+                "alignment_granularity": "passage",
+                "translation_unit": generated_unit,
+                "translation_unit_id": str(self._feature("unit_id", generated_unit, "")),
+                "source_unit": None,
+                "source_unit_id": None,
+                "source_units": ordered,
+                "source_unit_ids": tuple(str(self._feature("unit_id", n, "")) for n in ordered),
+                "source_ref": str(ref),
+                "translation_text": self._primary_text(generated_unit),
+                "source_text": " ".join(self._primary_text(n) for n in ordered),
+            }
         if len(targets) != 1:
             raise ValueError(
                 f"generated translation unit {generated_unit} has {len(targets)} source units; expected exactly 1"
@@ -183,7 +220,7 @@ class Translations:
         generated_book: int,
         source_units,
     ) -> tuple[dict[str, object], ...]:
-        """Return this generated version's units aligned to exact source-unit nodes.
+        """Return exact matches and each fully selected passage translation once.
 
         Source-unit identity, rather than a repeated section label, is the
         authoritative occurrence key. This matters when OCP preserves duplicate
@@ -192,9 +229,12 @@ class Translations:
         """
 
         source_book = self.source_version(generated_book)
-        translation_unit_of = self._require_edge("translation_unit_of")
+        edges = self._alignment_edges()
+        requested = tuple(source_units)
+        selected = frozenset(requested)
+        seen_passages = set()
         result: list[dict[str, object]] = []
-        for source_unit in tuple(source_units):
+        for source_unit in requested:
             source_books = tuple(self.api.L.u(source_unit, otype="book"))
             if len(source_books) != 1:
                 raise ValueError(
@@ -207,7 +247,8 @@ class Translations:
                 )
 
             candidates: list[int] = []
-            for generated_unit in translation_unit_of.t(source_unit):
+            links = (n for edge in edges if edge is not None for n in edge.t(source_unit))
+            for generated_unit in links:
                 generated_books = tuple(self.api.L.u(generated_unit, otype="book"))
                 if len(generated_books) != 1:
                     raise ValueError(
@@ -221,8 +262,13 @@ class Translations:
                     f"generated translation book {generated_book} has {len(candidates)} units "
                     f"aligned to source unit {source_unit}; expected at most 1"
                 )
-            if candidates:
-                result.append(self._aligned_unit(candidates[0]))
+            if candidates and candidates[0] not in seen_passages:
+                record = self._aligned_unit(candidates[0])
+                if record.get("alignment_granularity") == "passage":
+                    seen_passages.add(candidates[0])
+                    if not selected.issuperset(record["source_units"]):
+                        continue
+                result.append(record)
         return tuple(result)
 
     def passage(
