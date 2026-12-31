@@ -5,13 +5,17 @@ Pseudepigrapha-TF can act as a locally trusted Agora materializer that rebuilds 
 The repository-level [`agora.materializer.json`](../agora.materializer.json) declares:
 
 - materializer id `ocp-text-fabric`;
-- automatic source: the official Online Critical Pseudepigrapha Git repository pinned to commit `c939dcbacad78c5d18d2c4282cad23c47e19ac07`, using `static/docs` as input;
+- automatic source: the official Online Critical Pseudepigrapha Git repository pinned to commit `95da2588e0bf9caaf3dce924ecd55d187c139f49`, using `static/docs` as input;
 - fallback source mode: a user-provided local `static/docs` directory;
 - required direct `*.xml` input with symlinks disallowed by the host contract;
 - execution through the existing `pseudepigrapha_tf.cli convert` command;
 - immutable source revision propagation through the converter's existing `--upstream-commit` option;
 - network denied while conversion runs;
 - Text-Fabric output with `otype.tf`, `oslots.tf`, and `conversion-report.json` required.
+
+Version 1.2.0 converts 69 independent XML documents from this checkout,
+including the DeathJos draft. The report lists duplicate TEI mirrors and
+the separate ApDan morphology file. Historical v1.1.0 archives are unchanged.
 
 The converter still works standalone:
 

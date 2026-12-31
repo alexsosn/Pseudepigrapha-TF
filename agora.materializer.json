@@ -3,7 +3,7 @@
   "plugin": {
     "id": "pseudepigrapha-tf",
     "name": "Pseudepigrapha-TF",
-    "version": "1.1.0",
+    "version": "1.2.0",
     "repository": "alexsosn/Pseudepigrapha-TF"
   },
   "materializers": [
@@ -14,7 +14,7 @@
         {
           "type": "git",
           "url": "https://github.com/OnlineCriticalPseudepigrapha/Online-Critical-Pseudepigrapha.git",
-          "ref": "c939dcbacad78c5d18d2c4282cad23c47e19ac07",
+          "ref": "95da2588e0bf9caaf3dce924ecd55d187c139f49",
           "subpath": "static/docs"
         },
         {

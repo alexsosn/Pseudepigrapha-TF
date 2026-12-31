@@ -281,8 +281,16 @@ def verify(repo: Path):
 
     with TemporaryDirectory(prefix="ocp-december-") as tmp:
         target = Path(tmp) / "tf"
-        assert main(["convert", str(docs), "--output", str(target),
-                     "--upstream-commit", PIN]) == 0
+        manifest = json.loads((Path(__file__).resolve().parents[1] /
+                               "agora.materializer.json").read_text())
+        materializer, = manifest["materializers"]
+        git_source, = (a for a in materializer["acquisition"] if a["type"] == "git")
+        assert git_source["ref"] == PIN
+        assert git_source["subpath"] == "static/docs"
+        assert materializer["execution"]["module"] == "pseudepigrapha_tf.cli"
+        args = [arg.format(source=docs, output=target, source_revision=PIN)
+                for arg in materializer["execution"]["args"]]
+        assert main(args) == 0
         verify_deathjos(docs, target)
         report = json.loads((target / "conversion-report.json").read_text())
         assert report["status"] == "ok", report
