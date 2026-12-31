@@ -401,6 +401,10 @@ def parse_bytes(data: bytes, *, source_path: str = "") -> Book:
         root = ET.fromstring(data)
     except ET.ParseError as exc:
         raise InvalidSourceError(f"cannot parse {source_path or '<memory>'}: {exc}") from exc
+    native = root.tag == "{http://www.tei-c.org/ns/1.0}TEI" and Path(source_path).name == "DeathJos.xml"
+    if native:
+        from .deathjos import project
+        root = project(root, hashlib.sha256(data).hexdigest())
     if root.tag != "book":
         raise InvalidSourceError(f"expected <book> root in {source_path or '<memory>'}, found <{root.tag}>")
 
@@ -439,6 +443,11 @@ def parse_bytes(data: bytes, *, source_path: str = "") -> Book:
         (generated_elements if generated else source_elements).append(version_element)
 
     parsed_versions = tuple(_parse_version(element) for element in source_elements)
+    if native:
+        from dataclasses import replace
+        parsed_versions = tuple(replace(v, source_format="tei",
+            kind="parallel_translation" if v.language == "English" else "source")
+            for v in parsed_versions)
     versions = parsed_versions
     if not versions and is_legacy:
         versions = (_parse_legacy_version(root),)
@@ -469,6 +478,7 @@ def parse_bytes(data: bytes, *, source_path: str = "") -> Book:
         source_path=source_path,
         source_sha256=source_sha256,
         generated_translations=generated_translations,
+        native_tei=data if native else b"",
     )
 
 

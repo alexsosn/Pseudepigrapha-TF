@@ -770,6 +770,7 @@ def build_tf_data(
     pending: list[_PendingMetadataVersion] = []
 
     for bidx, (book, shapes) in enumerate(zip(books, book_shapes), 1):
+        tei_start = len(builder.objects)
         version_ids = _book_ids(book)
         book_anchor: int | None = None
         metadata: list[_PendingMetadataVersion] = []
@@ -808,7 +809,7 @@ def build_tf_data(
                 _stamp_version_identity(builder, start, version_id)
                 if version.kind not in {"source", "parallel_translation"}:
                     raise ValueError(f"{book.filename}/{version.title}: invalid source kind {version.kind!r}")
-                if version.kind == "parallel_translation" and version.source_format != "compact":
+                if version.kind == "parallel_translation" and version.source_format != "compact" and not book.native_tei:
                     raise ValueError("parallel translation must have validated compact source format")
                 _stamp_version_kind(builder, start, first_slot, version.kind)
                 vkey = f"book:{bidx}:version:{vidx}"
@@ -848,6 +849,9 @@ def build_tf_data(
             else:
                 metadata.append(_PendingMetadataVersion(book, version, version_id, bidx, vidx))
 
+        if book.native_tei:
+            from .deathjos import attach
+            attach(builder, book, tei_start)
         generated_id_counts: dict[str, int] = {}
         generation_method, generation_model = PINNED_GENERATION_PROVENANCE.get(
             upstream_commit, ("", "")

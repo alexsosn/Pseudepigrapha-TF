@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import argparse
-import sys
 import json
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -33,9 +32,6 @@ UPSTREAM_REPOSITORY = "https://github.com/OnlineCriticalPseudepigrapha/Online-Cr
 def _parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(description="Convert Online Critical Pseudepigrapha XML to Text-Fabric")
     sub = parser.add_subparsers(dest="command", required=True)
-    native = sub.add_parser("deathjos", help="Convert the EMML 1939 draft to native TEI TF data")
-    native.add_argument("docs", type=Path)
-    native.add_argument("--output", required=True, type=Path)
     convert = sub.add_parser(
         "convert",
         help="convert all direct *.xml files plus public OCP work metadata in an OCP docs directory",
@@ -152,14 +148,6 @@ def _validate_report_path(report_path: Path, output: Path) -> Path:
 
 def main(argv: list[str] | None = None) -> int:
     args = _parser().parse_args(argv)
-    if args.command == "deathjos":
-        from .deathjos import convert
-        try:
-            convert(args.docs, args.output)
-        except (OSError, ValueError) as exc:
-            print(f"DeathJos: {exc}", file=sys.stderr)
-            return 1
-        return 0
     if args.command == "browse":
         return run_local_comparison_browser(
             args.data,
