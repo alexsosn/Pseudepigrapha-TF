@@ -14,6 +14,38 @@ PIN = "95da2588e0bf9caaf3dce924ecd55d187c139f49"
 CHANGED = {"PenAdam", "THez", "ElMod", "OrMan", "TJob", "ThrenSeila"}
 
 
+def verify_deathjos(docs: Path, target: Path):
+    from pseudepigrapha_tf.cli import main
+    from tf.fabric import Fabric
+
+    assert main(["deathjos", str(docs), "--output", str(target)]) == 0
+    tf = Fabric(locations=[str(target)], modules=[""], silent="deep")
+    nodes, edges = tf.explore(silent="deep", show=True)["nodes"], ["tei_parent"]
+    api = tf.load(" ".join([*nodes, *edges]), silent="deep")
+    assert api
+    F = api.F
+    root, = F.otype.s("tei_TEI")
+    assert F.tei_status.v(root) == "draft"
+    assert len(F.otype.s("tei_lb")) == 653
+    assert len(F.otype.s("tei_gap")) == 79
+    assert len(F.otype.s("tei_choice")) == 14
+    assert [sum(F.tei_layer.v(n) == layer for n in F.otype.s("tei_ab"))
+            for layer in ("diplomatic", "normalized", "translation")] == [27, 14, 14]
+
+    def compare(element, node):
+        assert F.otype.v(node) == "tei_" + element.tag.split("}")[1]
+        for key, value in element.attrib.items():
+            name = key.replace("{http://www.w3.org/XML/1998/namespace}", "xml_")
+            assert getattr(F, "tei_attr_" + name).v(node) == value
+        assert (F.tei_text.v(node) or "") == (element.text or "")
+        assert (F.tei_tail.v(node) or "") == (element.tail or "")
+        children = sorted(api.E.tei_parent.t(node), key=F.tei_order.v)
+        for child, target_node in zip(element, children, strict=True):
+            compare(child, target_node)
+
+    compare(ET.parse(docs / "DeathJos.xml").getroot(), root)
+
+
 def verify_revised_sources(docs: Path):
     """Check editorial divisions and witness assignments against the pinned XML."""
     from collections import Counter
@@ -141,6 +173,7 @@ def verify(repo: Path):
         assert alignment_ok()
 
     with TemporaryDirectory(prefix="ocp-december-") as tmp:
+        verify_deathjos(docs, Path(tmp) / "deathjos")
         target = Path(tmp) / "tf"
         assert main(["convert", str(docs), "--output", str(target),
                      "--upstream-commit", PIN]) == 0
