@@ -130,6 +130,16 @@ def verify(repo: Path):
         complete = passage.pop(node)
         exact[node] = {next(n for n in original if features["unit_id"][n] == "1")}
         assert not alignment_ok()  # false exact match to unit 1
+        assert build_conversion_report(single, [parsed], graph)["generated_translations"]["aligned_units"] == 1
+        passage[node] = set()
+        assert not alignment_ok()  # cleared key must not certify an exact link
+        from pseudepigrapha_tf.conversion import _validate_generated_alignment
+        try:
+            _validate_generated_alignment(graph)
+        except ValueError as exc:
+            assert "whole-passage" in str(exc)
+        else:
+            raise AssertionError("empty passage with exact fallback accepted")
         passage[node] = complete
         assert not alignment_ok()  # mixed granularity
         del exact[node]
@@ -138,6 +148,12 @@ def verify(repo: Path):
         passage[node] = (complete - {max(original)}) | {node}
         assert not alignment_ok()  # right count, wrong owner
         passage[node] = complete
+        first = min(original)
+        parts = features["source_ref_parts"]
+        saved = parts[first]
+        parts[first] = '["Visions 2", "3", "5"]'
+        assert not alignment_ok()
+        parts[first] = saved
         assert alignment_ok()
 
     with TemporaryDirectory(prefix="ocp-december-") as tmp:
