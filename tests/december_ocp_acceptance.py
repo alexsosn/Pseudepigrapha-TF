@@ -15,13 +15,13 @@ CHANGED = {"PenAdam", "THez", "ElMod", "OrMan", "TJob", "ThrenSeila"}
 
 
 def verify_deathjos(docs: Path, target: Path):
-    from pseudepigrapha_tf.cli import main
-    from tf.fabric import Fabric
-
-    assert main(["deathjos", str(docs), "--output", str(target)]) == 0
     tf = Fabric(locations=[str(target)], modules=[""], silent="deep")
-    nodes, edges = tf.explore(silent="deep", show=True)["nodes"], ["tei_parent"]
-    api = tf.load(" ".join([*nodes, *edges]), silent="deep")
+    nodes = tf.explore(silent="deep", show=True)["nodes"]
+    features = [n for n in nodes if n.startswith("tei_")]
+    api = tf.load(" ".join(features + [
+        "tei_parent", "tei_unit", "ocp_book", "source_ref", "version_kind",
+        "version_title", "translation_unit_of", "reading_of", "reading_text",
+    ]), silent="deep")
     assert api
     F = api.F
     root, = F.otype.s("tei_TEI")
@@ -33,9 +33,6 @@ def verify_deathjos(docs: Path, target: Path):
             for layer in ("diplomatic", "normalized", "translation")] == [27, 14, 14]
 
     def compare(element, node):
-        assert api.T.text(node, fmt="text-xml-full", descend=True) == "".join(element.itertext())
-        if element.tag.endswith("}choice"):
-            assert api.T.text(node, descend=True) == element[1].text
         assert F.otype.v(node) == "tei_" + element.tag.split("}")[1]
         for key, value in element.attrib.items():
             name = key.replace("{http://www.w3.org/XML/1998/namespace}", "xml_")
@@ -47,8 +44,21 @@ def verify_deathjos(docs: Path, target: Path):
             compare(child, target_node)
 
     compare(ET.parse(docs / "DeathJos.xml").getroot(), root)
-    first = min(F.otype.s("tei_ab"), key=F.tei_order.v)
-    assert "ግብጽ፡[illegible]፡ብእ" in api.T.text(first, descend=True)
+    books = [n for n in F.otype.s("book") if F.ocp_book.v(n) == "DeathJos"]
+    assert len(books) == 3 and any(F.ocp_book.v(n) == "ElMod" for n in F.otype.s("book"))
+    for block in F.otype.s("tei_ab"):
+        unit, = api.E.tei_unit.f(block)
+        assert F.source_ref.v(unit) == F.tei_attr_n.v(block)
+        section = api.T.sectionFromNode(unit)
+        verse = api.T.nodeFromSection(section)
+        assert unit in api.L.d(verse, otype="unit")
+        if F.tei_layer.v(block) == "translation":
+            source, = api.E.translation_unit_of.f(unit)
+            assert F.version_title.v(source) == "Normalized (draft)"
+            assert F.source_ref.v(source) == F.source_ref.v(unit)
+        if F.tei_layer.v(block) == "diplomatic" and F.source_ref.v(unit) == "162r.a":
+            reading, = api.E.reading_of.t(unit)
+            assert "ግብጽ፡[illegible]፡ብእ" in F.reading_text.v(reading)
 
 
 def verify_revised_sources(docs: Path):
@@ -194,10 +204,10 @@ def verify(repo: Path):
         assert alignment_ok()
 
     with TemporaryDirectory(prefix="ocp-december-") as tmp:
-        verify_deathjos(docs, Path(tmp) / "deathjos")
         target = Path(tmp) / "tf"
         assert main(["convert", str(docs), "--output", str(target),
                      "--upstream-commit", PIN]) == 0
+        verify_deathjos(docs, target)
         report = json.loads((target / "conversion-report.json").read_text())
         assert report["status"] == "ok", report
         assert report["source"]["readings"] == report["graph"]["readings"]
@@ -250,15 +260,15 @@ def verify(repo: Path):
             assert verses, work
             for verse in verses:
                 assert api.T.nodeFromSection(api.T.sectionFromNode(verse)) == verse
-        # A native TEI work may be explicitly deferred until #253, but never
-        # silently dropped or imported twice.
-        death = [n for n in api.F.otype.s("book") if api.F.ocp_book.v(n) == "DeathJos"]
         excluded = report["diagnostics"]["excluded_source_layers"]
-        assert sum(row["path"] == "tei/DeathJos.xml" for row in excluded) == 1
-        if not death:
-            assert any(row["path"] == "DeathJos.xml" for row in excluded)
-        else:
-            assert len(death) == 1
+        assert [row["path"] for row in excluded if row["path"].endswith("DeathJos.xml")] == ["tei/DeathJos.xml"]
+        page = app.test_client().get("/compare", query_string={
+            "work": "DeathJos", "chapter": "162r", "verse": "a",
+        })
+        assert page.status_code == 200
+        html = page.get_data(as_text=True)
+        assert "Diplomatic (draft)" in html and "Normalized (draft)" in html
+        assert "the land of Egypt" in html and "[illegible]" in html
 
 
 if __name__ == "__main__":

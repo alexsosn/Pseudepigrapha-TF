@@ -134,7 +134,7 @@ def test_reviewed_morphology_is_not_a_second_edition(tmp_path: Path, monkeypatch
         excluded_source_layers(tmp_path)
 
 
-def test_native_tei_deferral_is_exact_and_reported(tmp_path, monkeypatch):
+def test_native_tei_only_excludes_matching_mirror(tmp_path, monkeypatch):
     from hashlib import sha256
     from pseudepigrapha_tf import source
 
@@ -148,7 +148,6 @@ def test_native_tei_deferral_is_exact_and_reported(tmp_path, monkeypatch):
     mirror.write_bytes(payload)
     rows = source.validate_source_boundary(tmp_path)
     assert {(r["path"], r["kind"]) for r in rows} == {
-        ("DeathJos.xml", "deferred_native_tei"),
         ("tei/DeathJos.xml", "duplicate_native_tei"),
     }
     assert all(r["sha256"] == sha256(payload).hexdigest() for r in rows)
