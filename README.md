@@ -172,6 +172,47 @@ the independent `ApDan_TEI.xml` and generated `tei/` format review,
 whole-source provenance and licensing checks, and release smoke tests.
 See [the source and fidelity notes](docs/source-identity-and-anomalies.md).
 
+## Death of Joseph (DeathJos, EMML 1939)
+
+The December OCP source includes Ken Penner's **unreviewed draft** of CAVT 117
+(EMML 1939, fols. 162r–168r). Convert it to a separate native TEI dataset.
+Use the OCP checkout at `95da2588e0bf9caaf3dce924ecd55d187c139f49` and a new
+destination outside the source directory. The regular `convert` command still
+lists this source and its duplicate under excluded layers.
+
+```sh
+pseudepigrapha-tf deathjos /path/to/ocp/static/docs --output ./deathjos-tf
+```
+
+Find damaged diplomatic blocks and inspect the draft readings in manuscript order.
+
+```python
+from tf.fabric import Fabric
+
+tf = Fabric(locations=["./deathjos-tf"], modules=[""], silent="deep")
+api = tf.load("tei_order tei_layer tei_attr_n tei_attr_reason tei_parent")
+F, L, T = api.F, api.L, api.T
+for block in sorted(F.otype.s("tei_ab"), key=F.tei_order.v):
+    if F.tei_layer.v(block) != "diplomatic":
+        continue
+    gaps = L.d(block, otype="tei_gap")
+    if gaps:
+        print(F.tei_attr_n.v(block), [F.tei_attr_reason.v(g) for g in gaps])
+        print(T.text(block, descend=True))
+```
+
+The diplomatic layer contains 27 blocks, including `168r.a-lower`.
+Normalized Geʽez and English each contain 14 blocks ending at `165r.b`.
+The default display marks gaps by reason and selects regularizations and
+expansions within choices. Use `T.text(node, fmt="text-xml-full", descend=True)`
+for all descendant XML character data, including both alternatives.
+For precise markup, load `tei_text`, `tei_tail` and `tei_attr_*` features by
+name. Each element has a `tei_` node type, e.g. `tei_lb`, and an edge
+`tei_parent` to its immediate parent. Event slots encode opening and closing
+boundaries and following text. The header preserves the editor, licence,
+manuscript description and editorial notes. The root records the draft
+status and SHA-256 digest. XML formatting such as quote style is not retained.
+
 ## Optional ApDan TEI morphology (local CC BY-NC module)
 
 The newer OCP snapshot contains `static/docs/ApDan_TEI.xml` with
