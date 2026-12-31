@@ -356,6 +356,7 @@ def _unit_order(data: TFData, node: int) -> tuple[int, int]:
 def _graph_generated_translation_inventory(
     data: TFData,
     node_index: dict[str, list[int]],
+    passage_files: frozenset[str] = frozenset(),
 ) -> list[dict]:
     """Project generated/source alignment, including duplicate occurrence order."""
 
@@ -420,7 +421,7 @@ def _graph_generated_translation_inventory(
             for unit, expected_target in zip(group, expected_targets):
                 unit_targets = translation_unit_of.get(unit, set())
                 coarse_targets = passage_edges.get(unit, set())
-                if unit in passage_edges:
+                if unit in passage_edges or base._feature(data, "source_file", book) in passage_files:
                     # Audit the complete locus, independently of converter
                     # edge construction, and reject mixed-granularity links.
                     expected_passage = {
@@ -432,6 +433,9 @@ def _graph_generated_translation_inventory(
                             and len(generated_units) == 1
                             and len(expected_passage) == 5
                             and coarse_targets == expected_passage
+                            and all(base._feature(data, "source_ref_parts", n)
+                                    == '["Visions 2", "3", "4"]'
+                                    for n in (*coarse_targets, unit))
                             and {str(base._feature(data, "unit_id", n))
                                  for n in expected_passage} == {"1", "2", "3", "4", "5"}
                             and not (seen_targets & coarse_targets)
@@ -650,7 +654,12 @@ def build_conversion_report(source_dir: str | Path, books: list[Book], data: TFD
     graph_orphan_readings = _graph_orphan_reading_inventory(data, node_index)
     raw_missing_unit_ids = _raw_missing_unit_id_inventory(raw["units"])
     graph_missing_unit_ids = _graph_missing_unit_id_inventory(data, node_index)
-    graph_generated_translations = _graph_generated_translation_inventory(data, node_index)
+    graph_generated_translations = _graph_generated_translation_inventory(
+        data, node_index, frozenset(
+            record["source_file"] for record in raw_generated_translations
+            if record.get("alignment_granularity") == "passage"
+        )
+    )
 
     model_excluded_translations = [
         {

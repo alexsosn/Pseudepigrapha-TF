@@ -723,7 +723,8 @@ def _add_generated_translation(
     if translation.alignment_granularity == "passage":
         locus = ("Visions 2", "3", "4")
         # A coarse link covers all five units, not an arbitrary first unit.
-        if (book.filename != "ElMod"
+        from .parser import ELMOD_PASSAGE_SHA256
+        if (book.filename != "ElMod" or book.source_sha256 != ELMOD_PASSAGE_SHA256
                 or set(generated_units) != {(locus, "1")}
                 or set(source_units) != {(locus, str(i)) for i in range(1, 6)}
                 or any(len(keys) != 1 for keys in
