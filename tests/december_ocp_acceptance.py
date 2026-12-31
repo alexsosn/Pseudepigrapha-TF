@@ -14,6 +14,61 @@ PIN = "95da2588e0bf9caaf3dce924ecd55d187c139f49"
 CHANGED = {"PenAdam", "THez", "ElMod", "OrMan", "TJob", "ThrenSeila"}
 
 
+def verify_catalogue(repo, api):
+    """Check all catalogue claims against disk, native source books and stubs."""
+    import csv
+    from pseudepigrapha_tf.catalog import catalog_lookup
+
+    path = repo / "data/master_crosswalk.csv"
+    with path.open(encoding="utf-8-sig", newline="") as stream:
+        rows = list(csv.DictReader(stream))
+    data = repo / "static/data"
+    entries = json.loads((data / "catalog.json").read_text(encoding="utf-8"))
+    stubs = {entry["id"]: entry for entry in entries}
+    result = catalog_lookup(api, path.read_bytes())
+    records = {r["ocp_canon_id"]: r for r in result["records"]}
+    assert len(entries) == len(stubs) == len(rows) == 299
+    assert stubs.keys() == records.keys()
+    assert result["counts"] == {
+        "catalog_records": 299, "exact_tf_match": 61, "matched_tf_files": 61,
+        "declared_filename_not_in_tf": 28, "no_declared_filename": 210,
+        "unmatched_tf_files": 8,
+    }, result["counts"]
+    docs = repo / "static/docs"
+    sources = {p.name for p in docs.glob("*.xml")} - {"ApDan_TEI.xml"}
+    assert set(result["unmatched_tf_files"]) == sources - {r["ocp_xml"] for r in rows}
+    assert "PenAdam.xml" in result["unmatched_tf_files"]
+    for row in rows:
+        key, name = row["ocp_canon_id"], row["ocp_xml"]
+        entry, record = stubs[key], records[key]
+        live = name in sources
+        expected = ("exact_tf_match" if live else "declared_filename_not_in_tf"
+                    if name else "no_declared_filename")
+        assert record["match_status"] == expected, key
+        assert entry["filename"] == (name if live else ""), key
+        assert entry["status"] == ("live" if live else "staged"
+                                   if row["status"] == "In Progress / Staged" else "gap"), key
+        override = data / "overrides" / (key + ".json")
+        edits = json.loads(override.read_text(encoding="utf-8")) if override.exists() else {}
+        for field, column in (("title", "standard_title"), ("lang", "primary_language"),
+                              ("cant", "cant_no"), ("cavt", "cavt_no"),
+                              ("section", "section"), ("dossier", "dossier")):
+            assert entry[field] == edits.get(field, row[column]), (key, field)
+        for ref in ("denis", "ditommaso", "otp", "apot", "aot"):
+            column = "sparks" if ref == "aot" else ref
+            assert entry["concordance"][ref] == row[column + "_ref"], (key, ref)
+        if live:
+            digest = sha256((docs / name).read_bytes()).hexdigest()
+            assert {v["source_sha256"] for v in record["tf_source_versions"]} == {digest}, key
+        else:
+            assert not record["tf_source_versions"], key
+    assert len(records["CAVT-117"]["tf_source_versions"]) == 2
+    for key, name in {"117": "DeathJos", "121": "Amram", "133": "ElMod",
+                      "166": "HistRech", "177": "THez"}.items():
+        assert stubs["CAVT-" + key]["filename"] == name + ".xml"
+    assert not records["CAVT-084"]["ocp_xml"] and not records["CAVT-168"]["ocp_xml"]
+
+
 def verify_deathjos(docs: Path, target: Path):
     tf = Fabric(locations=[str(target)], modules=[""], silent="deep")
     nodes = tf.explore(silent="deep", show=True)["nodes"]
@@ -237,6 +292,7 @@ def verify(repo: Path):
             "ocp_book version_id version_kind source_file source_sha256 source_ref",
             silent="deep")
         assert api is not None
+        verify_catalogue(repo, api)
         from pseudepigrapha_tf.translations import Translations
         translation_api = Fabric(locations=[str(target)], modules=[""], silent="deep").load(
             " ".join((*Translations.REQUIRED_FEATURES, "translation_passage_of")), silent="deep")
