@@ -261,17 +261,21 @@ def _raw_inventory(source_dir: Path) -> dict:
                 "source_id": spec.source_id, "source_type": spec.source_type,
             })
 
-    from .source import is_deferred_native_tei, is_separate_morphology
+    from .source import is_native_tei, is_separate_morphology
 
     raw_work_sources: dict[str, str] = {}
     for path in sorted(source_dir.glob("*.xml")):
-        if is_separate_morphology(path) or is_deferred_native_tei(path):
+        if is_separate_morphology(path):
             continue
         data = path.read_bytes()
         if path.name.startswith(".") or not data.strip():
             continue
         source_sha256 = hashlib.sha256(data).hexdigest()
         root = ET.fromstring(data)
+        native = is_native_tei(path)
+        if native:
+            from .deathjos import project
+            root = project(root, source_sha256)
         versions = root.findall("version")
         is_legacy = not versions and root.find("text/chapter") is not None
         try:
@@ -329,10 +333,11 @@ def _raw_inventory(source_dir: Path) -> dict:
                     "source_sha256": source_sha256,
                     "version_kind": (
                         "generated_translation" if generated else
-                        "parallel_translation" if compact and version.get("id") == "English"
+                        "parallel_translation" if (compact and version.get("id") == "English")
+                        or (native and version.get("language") == "English")
                         else "source"
                     ),
-                    "source_format": "compact" if compact else "",
+                    "source_format": "compact" if compact else "tei" if native else "",
                     "version_source_id": version.get("id", "") if compact else "",
                 })
 

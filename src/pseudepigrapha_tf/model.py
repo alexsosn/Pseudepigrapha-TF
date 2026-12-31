@@ -186,3 +186,4 @@ class Book:
     source_sha256: str = ""
     excluded_generated_translations: tuple[GeneratedTranslationExclusion, ...] = ()
     generated_translations: tuple[GeneratedTranslation, ...] = ()
+    native_tei: bytes = b""

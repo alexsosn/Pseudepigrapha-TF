@@ -15,13 +15,13 @@ CHANGED = {"PenAdam", "THez", "ElMod", "OrMan", "TJob", "ThrenSeila"}
 
 
 def verify_deathjos(docs: Path, target: Path):
-    from pseudepigrapha_tf.cli import main
-    from tf.fabric import Fabric
-
-    assert main(["deathjos", str(docs), "--output", str(target)]) == 0
     tf = Fabric(locations=[str(target)], modules=[""], silent="deep")
-    nodes, edges = tf.explore(silent="deep", show=True)["nodes"], ["tei_parent"]
-    api = tf.load(" ".join([*nodes, *edges]), silent="deep")
+    nodes = tf.explore(silent="deep", show=True)["nodes"]
+    features = [n for n in nodes if n.startswith("tei_")]
+    api = tf.load(" ".join(features + [
+        "tei_parent", "tei_unit", "ocp_book", "source_ref", "version_kind",
+        "version_title", "translation_unit_of", "reading_of", "reading_text",
+    ]), silent="deep")
     assert api
     F = api.F
     root, = F.otype.s("tei_TEI")
@@ -32,10 +32,12 @@ def verify_deathjos(docs: Path, target: Path):
     assert [sum(F.tei_layer.v(n) == layer for n in F.otype.s("tei_ab"))
             for layer in ("diplomatic", "normalized", "translation")] == [27, 14, 14]
 
+    for page in F.otype.s("tei_pb"):
+        folio = F.tei_attr_n.v(page)
+        assert api.T.sectionFromNode(page)[1:] == (folio, "a")
+    assert any(F.tei_has_gap.v(n) for n in F.otype.s("word"))
+
     def compare(element, node):
-        assert api.T.text(node, fmt="text-xml-full", descend=True) == "".join(element.itertext())
-        if element.tag.endswith("}choice"):
-            assert api.T.text(node, descend=True) == element[1].text
         assert F.otype.v(node) == "tei_" + element.tag.split("}")[1]
         for key, value in element.attrib.items():
             name = key.replace("{http://www.w3.org/XML/1998/namespace}", "xml_")
@@ -47,8 +49,22 @@ def verify_deathjos(docs: Path, target: Path):
             compare(child, target_node)
 
     compare(ET.parse(docs / "DeathJos.xml").getroot(), root)
-    first = min(F.otype.s("tei_ab"), key=F.tei_order.v)
-    assert "ግብጽ፡[illegible]፡ብእ" in api.T.text(first, descend=True)
+    books = [n for n in F.otype.s("book") if F.ocp_book.v(n) == "DeathJos"]
+    assert len(books) == 3 and any(F.ocp_book.v(n) == "ElMod" for n in F.otype.s("book"))
+    for block in F.otype.s("tei_ab"):
+        unit, = api.E.tei_unit.f(block)
+        assert F.source_ref.v(unit) == F.tei_attr_n.v(block)
+        section = api.T.sectionFromNode(unit)
+        verse = api.T.nodeFromSection(section)
+        assert unit in api.L.d(verse, otype="unit")
+        if F.tei_layer.v(block) == "translation":
+            source, = api.E.translation_unit_of.f(unit)
+            assert F.version_title.v(source) == "Normalized (draft)"
+            assert F.source_ref.v(source) == F.source_ref.v(unit)
+        if F.tei_layer.v(block) == "diplomatic" and F.source_ref.v(unit) == "162r.a":
+            reading, = api.E.reading_of.t(unit)
+            assert "ወስብሐት" in F.reading_text.v(reading)
+            assert "ግብጽ፡[illegible]፡ብእ" in F.reading_text.v(reading)
 
 
 def verify_revised_sources(docs: Path):
@@ -107,6 +123,21 @@ def verify(repo: Path):
     assert all(roots[work] == "book" for work in CHANGED)
     assert (docs / "DeathJos.xml").read_bytes() == (docs / "tei/DeathJos.xml").read_bytes()
     verify_revised_sources(docs)
+    from pseudepigrapha_tf.deathjos import tree_matches
+    from pseudepigrapha_tf.source import load_source_directory
+    from pseudepigrapha_tf.conversion import build_tf_data
+    with TemporaryDirectory() as isolated:
+        path = Path(isolated) / "DeathJos.xml"
+        path.write_bytes((docs / path.name).read_bytes())
+        native_books, _ = load_source_directory(isolated)
+        native = build_tf_data(native_books)
+        assert tree_matches(path, native)
+        for name in ("tei_parent", "tei_unit"):
+            mapping = native.edge_features[name]
+            node, links = mapping.popitem()
+            assert not tree_matches(path, native)
+            mapping[node] = links
+        assert tree_matches(path, native)
     # Independently establish the scope of the real ElMod translation.
     from pseudepigrapha_tf.parser import parse_bytes, parse_file
     elmod = docs / "ElMod.xml"
@@ -194,10 +225,10 @@ def verify(repo: Path):
         assert alignment_ok()
 
     with TemporaryDirectory(prefix="ocp-december-") as tmp:
-        verify_deathjos(docs, Path(tmp) / "deathjos")
         target = Path(tmp) / "tf"
         assert main(["convert", str(docs), "--output", str(target),
                      "--upstream-commit", PIN]) == 0
+        verify_deathjos(docs, target)
         report = json.loads((target / "conversion-report.json").read_text())
         assert report["status"] == "ok", report
         assert report["source"]["readings"] == report["graph"]["readings"]
@@ -250,15 +281,19 @@ def verify(repo: Path):
             assert verses, work
             for verse in verses:
                 assert api.T.nodeFromSection(api.T.sectionFromNode(verse)) == verse
-        # A native TEI work may be explicitly deferred until #253, but never
-        # silently dropped or imported twice.
-        death = [n for n in api.F.otype.s("book") if api.F.ocp_book.v(n) == "DeathJos"]
         excluded = report["diagnostics"]["excluded_source_layers"]
-        assert sum(row["path"] == "tei/DeathJos.xml" for row in excluded) == 1
-        if not death:
-            assert any(row["path"] == "DeathJos.xml" for row in excluded)
-        else:
-            assert len(death) == 1
+        assert [row["path"] for row in excluded if row["path"].endswith("DeathJos.xml")] == ["tei/DeathJos.xml"]
+        page = app.test_client().get("/compare", query_string={
+            "work": "DeathJos", "chapter": "162r", "verse": "a",
+        })
+        assert page.status_code == 200
+        html = page.get_data(as_text=True)
+        assert "Diplomatic (draft)" in html and "Normalized (draft)" in html
+        assert "the land of Egypt" in html and "[illegible]" in html
+        later = app.test_client().get("/compare", query_string={
+            "work": "DeathJos", "chapter": "168r", "verse": "a-lower",
+        })
+        assert later.status_code == 200 and "the land of Egypt" not in later.get_data(as_text=True)
 
 
 if __name__ == "__main__":

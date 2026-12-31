@@ -37,8 +37,8 @@ def is_separate_morphology(path: Path) -> bool:
     return True
 
 
-def is_deferred_native_tei(path: Path) -> bool:
-    """Temporary, exact-source deferral pending native TEI import (#253)."""
+def is_native_tei(path: Path) -> bool:
+    """Validate the reviewed native TEI root and its identity."""
     if path.name != "DeathJos.xml":
         return False
     from .apdan_morphology import _git_blob_sha
@@ -62,9 +62,7 @@ def excluded_source_layers(source_dir: Path) -> list[dict[str, str]]:
                              "sha256": sha256(morphology.read_bytes()).hexdigest()})
     native = source_dir / "DeathJos.xml"
     if native.exists() or native.is_symlink():
-        if is_deferred_native_tei(native):
-            excluded.append({"path": native.name, "kind": "deferred_native_tei",
-                             "sha256": sha256(native.read_bytes()).hexdigest()})
+        is_native_tei(native)
     mirrors = source_dir / "tei"
     if mirrors.exists() or mirrors.is_symlink():
         if mirrors.is_symlink() or not mirrors.is_dir():
@@ -80,7 +78,7 @@ def excluded_source_layers(source_dir: Path) -> list[dict[str, str]]:
                 raise ValueError(f"{label}: unreviewed TEI material or missing root source")
             payload = mirror.read_bytes()
             if mirror.name == "DeathJos.xml":
-                if not is_deferred_native_tei(original) or payload != original.read_bytes():
+                if not is_native_tei(original) or payload != original.read_bytes():
                     raise ValueError(f"{label}: native TEI duplicate differs from root")
                 excluded.append({"path": label, "kind": "duplicate_native_tei",
                                  "sha256": sha256(payload).hexdigest()})

@@ -567,7 +567,8 @@ def _parallel_translation_alignment_ok(
         original_candidates = [
             v for v in raw["versions"]
             if v["ocp_book"] == work and v["version_kind"] == "source"
-            and v.get("source_format") == "compact"
+            and (v.get("source_format") == "compact" or (v.get("source_format") == "tei"
+                 and v["version_title"] == "Normalized (draft)"))
         ]
         if len(original_candidates) != 1:
             return False
@@ -627,7 +628,8 @@ def _parallel_translation_alignment_ok(
             return False
         if any(manuscript_abbrevs.get(n) != "Eng" or synthetic.get(n) != 1 for n in witness_nodes):
             return False
-        if any(synthetic.get(n) == 1 for n in manuscript_nodes_by_version.get(original_version_id, [])):
+        if any((synthetic.get(n) == 1) != (original.get("source_format") == "tei")
+               for n in manuscript_nodes_by_version.get(original_version_id, [])):
             return False
     return True
 
@@ -828,6 +830,10 @@ def build_conversion_report(source_dir: str | Path, books: list[Book], data: TFD
     aligned_units = sum(
         int(record["aligned_unit_count"]) for record in graph_generated_translations
     )
+
+    if (source_dir / "DeathJos.xml").is_file():
+        from .deathjos import tree_matches
+        checks["native_tei"] = tree_matches(source_dir / "DeathJos.xml", data)
 
     failed = [name for name, ok in checks.items() if not ok]
     return {

@@ -174,44 +174,40 @@ See [the source and fidelity notes](docs/source-identity-and-anomalies.md).
 
 ## Death of Joseph (DeathJos, EMML 1939)
 
-The December OCP source includes Ken Penner's **unreviewed draft** of CAVT 117
-(EMML 1939, fols. 162r–168r). Convert it to a separate native TEI dataset.
-Use the OCP checkout at `95da2588e0bf9caaf3dce924ecd55d187c139f49` and a new
-destination outside the source directory. The regular `convert` command still
-lists this source and its duplicate under excluded layers.
+The ordinary `convert` command includes the DeathJos TEI from OCP
+`95da2588e0bf9caaf3dce924ecd55d187c139f49` in the same word-based corpus.
+The duplicate in `tei/` is checked and skipped. Ken Penner's edition of
+CAVT 117 (EMML 1939) is an **unreviewed draft**.
 
-```sh
-pseudepigrapha-tf deathjos /path/to/ocp/static/docs --output ./deathjos-tf
-```
-
-Find damaged diplomatic blocks and inspect the draft readings in manuscript order.
+Use `/compare?work=DeathJos&chapter=162r&verse=a` for the first column.
+The diplomatic and normalized versions share the usual book, chapter
+(folio), verse (column), unit, reading and word types. The English parallel
+translation aligns to the normalized version. Both cover 14 blocks through
+165r.b. The diplomatic version covers 27 blocks including 168r.a-lower.
 
 ```python
 from tf.fabric import Fabric
 
-tf = Fabric(locations=["./deathjos-tf"], modules=[""], silent="deep")
-api = tf.load("tei_order tei_layer tei_attr_n tei_attr_reason tei_parent")
-F, L, T = api.F, api.L, api.T
-for block in sorted(F.otype.s("tei_ab"), key=F.tei_order.v):
-    if F.tei_layer.v(block) != "diplomatic":
-        continue
-    gaps = L.d(block, otype="tei_gap")
-    if gaps:
-        print(F.tei_attr_n.v(block), [F.tei_attr_reason.v(g) for g in gaps])
-        print(T.text(block, descend=True))
+tf = Fabric(locations=["./tf"], modules=[""], silent="deep")
+api = tf.load("ocp_book version_title source_ref tei_unit tei_layer tei_attr_n")
+F, E, T = api.F, api.E, api.T
+for block in F.otype.s("tei_ab"):
+    if F.tei_layer.v(block) == "diplomatic":
+        unit, = E.tei_unit.f(block)
+        print(T.sectionFromNode(unit), T.text(unit, descend=True))
 ```
 
-The diplomatic layer contains 27 blocks, including `168r.a-lower`.
-Normalized Geʽez and English each contain 14 blocks ending at `165r.b`.
-The default display marks gaps by reason and selects regularizations and
-expansions within choices. Use `T.text(node, fmt="text-xml-full", descend=True)`
-for all descendant XML character data, including both alternatives.
-For precise markup, load `tei_text`, `tei_tail` and `tei_attr_*` features by
-name. Each element has a `tei_` node type, e.g. `tei_lb`, and an edge
-`tei_parent` to its immediate parent. Event slots encode opening and closing
-boundaries and following text. The header preserves the editor, licence,
-manuscript description and editorial notes. The root records the draft
-status and SHA-256 digest. XML formatting such as quote style is not retained.
+The previous separate `deathjos` command has been removed. Rebuild with
+`convert` from the original OCP docs directory. Use `tei_parent` and
+`tei_order` for XML hierarchy and ordering. The graph retains element
+text, tails and attributes in `tei_text`, `tei_tail` and individual
+`tei_attr_` features. Inline markup shares its block's word slots.
+Page milestones point to the first word on the corresponding folio.
+Header metadata uses technical anchors. Diplomatic line wraps within a
+column do not split words. Filter out slots with `tei_has_gap=1` when
+counting intact forms. Use explicit
+TEI edges for ownership and exact XML positions. The ordinary reading
+displays gap reasons and selects regularizations and expansions.
 
 ## Optional ApDan TEI morphology (local CC BY-NC module)
 
